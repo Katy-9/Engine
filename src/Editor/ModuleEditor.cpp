@@ -146,6 +146,10 @@ update_status ModuleEditor::Update(float dt) {
         if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
             g_MaximizeViewport = !g_MaximizeViewport;
         }
+        // CTRL + S: guardar la escena (solo fuera de Play)
+        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S) && !App->scene->IsPlaying()) {
+            App->scene->SaveScene(App->scene->GetDefaultScenePath());
+        }
 
         // CTRL + Z (Deshacer última transformación y limpiar línea de debug)
         if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !g_UndoStack.empty()) {
@@ -201,6 +205,14 @@ update_status ModuleEditor::DrawMainMenuBar() {
     update_status ret = UPDATE_CONTINUE;
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
+            const bool editing = !App->scene->IsPlaying();
+            if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, editing)) {
+                App->scene->SaveScene(App->scene->GetDefaultScenePath());
+            }
+            if (ImGui::MenuItem("Load Scene", nullptr, false, editing)) {
+                App->scene->LoadScene(App->scene->GetDefaultScenePath());
+            }
+            ImGui::Separator();
             if (ImGui::MenuItem("Exit")) { ret = UPDATE_STOP; }
             ImGui::EndMenu();
         }
@@ -247,9 +259,47 @@ update_status ModuleEditor::DrawMainMenuBar() {
             if (ImGui::MenuItem("About Kuroko Engine")) showAboutWindow = true;
             ImGui::EndMenu();
         }
+        DrawPlayControls();
         ImGui::EndMainMenuBar();
     }
     return ret;
+}
+
+void ModuleEditor::DrawPlayControls() {
+    const PlayState state = App->scene->GetPlayState();
+    const ImVec4 active(0.20f, 0.45f, 0.80f, 1.0f);   
+    const float buttonsWidth = 180.0f;
+    const float centerX = (ImGui::GetWindowWidth() - buttonsWidth) * 0.5f;
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 20.0f, centerX));
+
+    // Play
+    if (state == PlayState::PLAYING) ImGui::PushStyleColor(ImGuiCol_Button, active);
+    else ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    if (ImGui::Button("Play", ImVec2(55, 0))) App->scene->Play();
+    ImGui::PopStyleColor();
+
+    // Pause
+    ImGui::SameLine();
+    ImGui::BeginDisabled(state == PlayState::STOPPED);
+    if (state == PlayState::PAUSED) ImGui::PushStyleColor(ImGuiCol_Button, active);
+    else ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Button));
+    if (ImGui::Button("Pause", ImVec2(55, 0))) App->scene->Pause();
+    ImGui::PopStyleColor();
+
+    // Stop
+    ImGui::SameLine();
+    if (ImGui::Button("Stop", ImVec2(55, 0))) App->scene->Stop();
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    if (state == PlayState::PLAYING) ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "PLAYING %.1fs", App->scene->GetGameTime());
+    else if (state == PlayState::PAUSED) ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "PAUSED %.1fs", App->scene->GetGameTime());
+}
+
+void ModuleEditor::OnSceneReplaced() {
+    g_UndoStack.clear();
+    renamingObject = nullptr;
+    App->renderer3D->hasLastRay = false;
 }
 
 void ModuleEditor::DrawSceneWindow() {

@@ -45,6 +45,13 @@ update_status ModuleInput::PreUpdate(float dt) {
 
                 App->importer->LoadTexture(filePath, App->scene->selected);
             }
+            else if (extension == "json") {
+                LOG("Scene dropped! Loading: %s", filePath.c_str());
+                App->scene->LoadScene(filePath);
+            }
+            else {
+                LOG("Dropped file not supported: %s", filePath.c_str());
+            }
         }
     }
     return UPDATE_CONTINUE;

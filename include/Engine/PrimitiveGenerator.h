@@ -1,6 +1,8 @@
 #pragma once
+#include <string>
 
 class GameObject;
+class ResourceMesh;
 
 namespace PrimitiveGenerator {
     // Funciones para generar las formas básicas y añadirlas a la escena
@@ -10,4 +12,5 @@ namespace PrimitiveGenerator {
     GameObject* CreateCylinder(int segments, GameObject* parent);
     GameObject* CreatePlane(GameObject* parent);
     GameObject* CreateCone(int segments, GameObject* parent);
+    ResourceMesh* GetMeshByKey(const std::string& key);
 }

@@ -1,7 +1,14 @@
 #pragma once
 #include "Module.h"
+#include <string>
 
 class GameObject;
+
+enum class PlayState {
+    STOPPED,
+    PLAYING,
+    PAUSED
+};
 
 class ModuleScene : public Module {
 public:
@@ -16,6 +23,29 @@ public:
     void DestroyGameObject(GameObject* go);
     GameObject* selected = nullptr;
 
+    //Guardar / cargar escena (JSON) 
+    bool SaveScene(const std::string& path);
+    bool LoadScene(const std::string& path);
+    std::string GetDefaultScenePath() const;   
+
+    //Play / Pause / Stop
+    void Play();    
+    void Pause();   
+    void Stop();    
+    PlayState GetPlayState() const { return playState; }
+    bool IsPlaying() const { return playState != PlayState::STOPPED; }
+
+    float GetGameTime() const { return gameTime; }  
+    float GetGameDt() const { return gameDt; }     
+    float timeScale = 1.0f;
+
 private:
+    bool ReplaceScene(GameObject* newRoot);
+
     GameObject* root = nullptr;
+
+    PlayState playState = PlayState::STOPPED;
+    std::string playSnapshot;   
+    float gameTime = 0.0f;
+    float gameDt = 0.0f;
 };

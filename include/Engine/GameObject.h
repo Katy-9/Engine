@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <string>
+#include <cstdint>
 #include "Component.h"
 #include <glm/glm.hpp>
 
@@ -13,6 +14,8 @@ public:
     void SetParent(GameObject* newParent);
     bool GetWorldAABB(glm::vec3& outMin, glm::vec3& outMax);
     bool RayAABBIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDir, float& outDist);
+
+    GameObject* FindByUID(uint64_t id);
 
     template<typename T>
     T* CreateComponent(ComponentType type) {
@@ -32,6 +35,7 @@ public:
     }
 
 public:
+    uint64_t uid = 0;
     std::string name;
     bool active = true;
 

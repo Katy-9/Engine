@@ -13,9 +13,11 @@ public:
     update_status Update(float dt) override;
     update_status PostUpdate(float dt) override;
     bool CleanUp() override;
+    void OnSceneReplaced();
 
 private:
     update_status DrawMainMenuBar();
+    void DrawPlayControls();
     void DrawConsole();
     void DrawHierarchy();
     void DrawHierarchyNode(GameObject* go);

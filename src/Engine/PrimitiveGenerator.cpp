@@ -8,6 +8,8 @@
 #include "Application.h"
 extern Application* App;
 #include <cmath>
+#include <cstdlib>
+#include <vector>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -315,5 +317,37 @@ namespace PrimitiveGenerator {
         mesh->GenerateBuffers();
         }
         return AssignMesh(go, mesh);
+    }
+
+    ResourceMesh* GetMeshByKey(const std::string& key) {
+        if (ResourceMesh* existing = App->resources->FindMesh(key)) return existing;
+
+        std::vector<std::string> parts;
+        size_t start = 0;
+        while (true) {
+            const size_t sep = key.find(':', start);
+            parts.push_back(key.substr(start, sep - start));
+            if (sep == std::string::npos) break;
+            start = sep + 1;
+        }
+        if (parts.size() < 2 || parts[0] != "Primitive") return nullptr;
+
+        const std::string& shape = parts[1];
+        const int a = parts.size() > 2 ? std::atoi(parts[2].c_str()) : 20;
+        const int b = parts.size() > 3 ? std::atoi(parts[3].c_str()) : 20;
+        if (a <= 0 || b <= 0) return nullptr;
+
+        GameObject* temp = nullptr;
+        if (shape == "Cube") temp = CreateCube(nullptr);
+        else if (shape == "Pyramid") temp = CreatePyramid(nullptr);
+        else if (shape == "Sphere") temp = CreateSphere(a, b, nullptr);
+        else if (shape == "Cylinder") temp = CreateCylinder(a, nullptr);
+        else if (shape == "Plane") temp = CreatePlane(nullptr);
+        else if (shape == "Cone") temp = CreateCone(a, nullptr);
+        if (temp == nullptr) return nullptr;
+
+        ResourceMesh* mesh = temp->GetComponent<ComponentMesh>(ComponentType::MESH)->GetResource();
+        delete temp;   
+        return mesh;
     }
 }

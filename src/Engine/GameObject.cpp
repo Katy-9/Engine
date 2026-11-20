@@ -4,11 +4,27 @@
 #include "ComponentTransform.h"
 #include "ResourceMesh.h"
 #include <cfloat>
+#include <random>
 
-GameObject::GameObject(std::string name, GameObject* parent) : name(name), parent(parent) {
+static uint64_t NewGameObjectUID() {
+    static std::mt19937_64 rng{ std::random_device{}() };
+    uint64_t id = 0;
+    while (id == 0) id = rng();
+    return id;
+}
+
+GameObject::GameObject(std::string name, GameObject* parent) : uid(NewGameObjectUID()), name(name), parent(parent) {
     if (parent != nullptr) {
         parent->children.push_back(this);
     }
+}
+
+GameObject* GameObject::FindByUID(uint64_t id) {
+    if (uid == id) return this;
+    for (GameObject* child : children) {
+        if (GameObject* found = child->FindByUID(id)) return found;
+    }
+    return nullptr;
 }
 
 GameObject::~GameObject() {
