@@ -1,6 +1,7 @@
 #include "LibraryFormats.h"
 #include <cstdlib>
 #include <fstream>
+#include <cstdio>
 
 namespace {
     constexpr uint32_t Magic(char a, char b, char c, char d) {
@@ -91,6 +92,9 @@ bool WriteTextureFile(const std::string& path, const TextureData& d) {
     Write<int32_t>(f, d.width);
     Write<int32_t>(f, d.height);
     WriteVector(f, d.pixels);
+    // Opciones de muestreo al final: los .ktex antiguos no las tienen y se leen con los valores por defecto
+    Write<int32_t>(f, d.filter);
+    Write<int32_t>(f, d.wrap);
     return static_cast<bool>(f);
 }
 
@@ -104,6 +108,13 @@ bool ReadTextureFile(const std::string& path, TextureData& out) {
 
     out.width = w;
     out.height = h;
+
+    int32_t filter = 0, wrap = 0;
+    if (Read(f, filter) && Read(f, wrap)) {
+        out.filter = filter;
+        out.wrap = wrap;
+    }
+    return true;
     return true;
 }
 
@@ -208,4 +219,49 @@ bool MetaFile::Save() {
 
     dirty = false;
     return static_cast<bool>(f);
+}
+
+float MetaFile::GetFloat(const std::string& key, float fallback) const {
+    const std::string s = GetString(key);
+    return s.empty() ? fallback : std::strtof(s.c_str(), nullptr);
+}
+
+void MetaFile::SetFloat(const std::string& key, float value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.6g", value);
+    SetString(key, buffer);
+}
+
+// ---------------- Opciones de importado ----------------
+TextureImportOptions ReadTextureOptions(const MetaFile& meta) {
+    TextureImportOptions o;
+    o.filter = glm::clamp(meta.GetInt("import.filter", o.filter), 0, 2);
+    o.wrap = glm::clamp(meta.GetInt("import.wrap", o.wrap), 0, 2);
+    o.flipX = meta.GetInt("import.flipX", 0) != 0;
+    o.flipY = meta.GetInt("import.flipY", 0) != 0;
+    return o;
+}
+
+void WriteTextureOptions(MetaFile& meta, const TextureImportOptions& o) {
+    meta.SetInt("import.filter", o.filter);
+    meta.SetInt("import.wrap", o.wrap);
+    meta.SetInt("import.flipX", o.flipX ? 1 : 0);
+    meta.SetInt("import.flipY", o.flipY ? 1 : 0);
+}
+
+ModelImportOptions ReadModelOptions(const MetaFile& meta) {
+    ModelImportOptions o;
+    o.scale = meta.GetFloat("import.scale", o.scale);
+    if (o.scale <= 0.0f) o.scale = 1.0f;
+    o.upAxis = glm::clamp(meta.GetInt("import.upAxis", o.upAxis), 0, 1);
+    o.ignoreCameras = meta.GetInt("import.ignoreCameras", 0) != 0;
+    o.ignoreLights = meta.GetInt("import.ignoreLights", 0) != 0;
+    return o;
+}
+
+void WriteModelOptions(MetaFile& meta, const ModelImportOptions& o) {
+    meta.SetFloat("import.scale", o.scale);
+    meta.SetInt("import.upAxis", o.upAxis);
+    meta.SetInt("import.ignoreCameras", o.ignoreCameras ? 1 : 0);
+    meta.SetInt("import.ignoreLights", o.ignoreLights ? 1 : 0);
 }

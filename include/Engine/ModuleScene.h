@@ -1,8 +1,10 @@
 #pragma once
 #include "Module.h"
 #include <string>
+#include "Octree.h"
 
 class GameObject;
+class ComponentCamera;
 
 enum class PlayState {
     STOPPED,
@@ -21,6 +23,12 @@ public:
 
     GameObject* GetRoot() const { return root; }
     void DestroyGameObject(GameObject* go);
+    // Cámara de juego: la primera con ComponentCamera activo (nullptr si no hay ninguna)
+    ComponentCamera* GetMainCamera() const;
+    // Crea un GameObject con cámara, colocado y orientado como la cámara del editor
+    GameObject* CreateCamera(GameObject* parent);
+    // Octree de las mallas de la escena. Se reconstruye solo si algo ha cambiado
+    Octree& GetOctree();
     GameObject* selected = nullptr;
 
     //Guardar / cargar escena (JSON) 
@@ -41,6 +49,11 @@ public:
 
 private:
     bool ReplaceScene(GameObject* newRoot);
+
+    void RefreshOctree();
+
+    Octree octree;
+    uint64_t octreeSignature = 0;
 
     GameObject* root = nullptr;
 

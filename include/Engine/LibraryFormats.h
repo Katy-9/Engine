@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include "ResourceMesh.h"   // para Vertex
 
+
 // ---------- Formato propio de Library ----------
 // Todos los ficheros empiezan por: magic (4 bytes) + versión (uint32).
 
@@ -22,6 +23,8 @@ struct TextureData {
     int width = 0;
     int height = 0;
     std::vector<unsigned char> pixels;   // RGBA, 8 bits por canal
+    int filter = 2;   // 0 = nearest, 1 = linear, 2 = trilinear (con mipmaps)
+    int wrap = 0;     // 0 = repeat, 1 = clamp to edge, 2 = mirrored repeat
 };
 
 // Un nodo del modelo = un GameObject
@@ -61,6 +64,11 @@ public:
     int GetInt(const std::string& key, int fallback) const;
     void SetInt(const std::string& key, int value);
 
+    float GetFloat(const std::string& key, float fallback) const;
+    void SetFloat(const std::string& key, float value);
+
+    const std::map<std::string, std::string>& GetValues() const { return values; }
+
     bool Save();   // solo escribe si algo ha cambiado
 
 private:
@@ -68,3 +76,23 @@ private:
     std::map<std::string, std::string> values;
     bool dirty = false;
 };
+
+// ---------- Opciones de importado (se guardan en el .meta de cada asset) ----------
+struct TextureImportOptions {
+    int filter = 2;       // 0 = nearest, 1 = linear, 2 = trilinear (con mipmaps)
+    int wrap = 0;         // 0 = repeat, 1 = clamp to edge, 2 = mirrored repeat
+    bool flipX = false;
+    bool flipY = false;
+};
+
+struct ModelImportOptions {
+    float scale = 1.0f;          // escala global, se aplica al nodo raíz
+    int upAxis = 0;              // 0 = Y arriba, 1 = Z arriba (se gira el modelo para dejarlo con Y arriba)
+    bool ignoreCameras = false;  // no crear GameObjects para los nodos de cámara del FBX
+    bool ignoreLights = false;   // idem para las luces
+};
+
+TextureImportOptions ReadTextureOptions(const MetaFile& meta);
+void WriteTextureOptions(MetaFile& meta, const TextureImportOptions& options);
+ModelImportOptions ReadModelOptions(const MetaFile& meta);
+void WriteModelOptions(MetaFile& meta, const ModelImportOptions& options);

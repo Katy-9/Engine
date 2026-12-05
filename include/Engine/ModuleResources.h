@@ -37,6 +37,13 @@ public:
     ResourceMesh* LoadMesh(uint64_t uuid);
     ResourceTexture* LoadTexture(uint64_t uuid);
 
+    // Recarga desde Library una textura ya cargada (mismo UUID y mismo objeto), para ver un reimportado al instante
+    bool ReloadTexture(uint64_t uuid);
+    // true si el recurso está cargado y algún GameObject lo usa
+    bool IsInUse(uint64_t uuid) const;
+    // Libera de memoria un recurso que nadie usa. false si sigue en uso (true si no estaba cargado)
+    bool Unload(uint64_t uuid);
+
     void AddReference(Resource* resource);
     void ReleaseReference(Resource* resource);
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "Module.h"
+#include "AssetsPanel.h"
 
 class GameObject;
 
@@ -37,4 +38,6 @@ private:
     bool showConsole = true;
     bool showSceneWindow = true;
     bool showResourcesWindow = false;
+    AssetsPanel assetsPanel;
+    bool showAssetsWindow = true;
 };

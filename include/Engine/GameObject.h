@@ -13,6 +13,8 @@ public:
     void Update(float dt);
     void SetParent(GameObject* newParent);
     bool GetWorldAABB(glm::vec3& outMin, glm::vec3& outMax);
+    // AABB en el mundo de la malla de este GameObject (sin contar sus hijos). false si no tiene malla
+    bool GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax);
     bool RayAABBIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDir, float& outDist);
 
     GameObject* FindByUID(uint64_t id);

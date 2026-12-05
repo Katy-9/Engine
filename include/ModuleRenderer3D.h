@@ -2,6 +2,9 @@
 #include "Module.h"
 #include <SDL3/SDL.h>
 #include <glm/glm.hpp>
+#include "Frustum.h"
+#include <unordered_set>
+#include <vector>
 
 class GameObject;
 
@@ -34,6 +37,17 @@ public:
     bool depthTest = true;
     bool cullFace = false;
     bool showOutline = true;
+    // Frustum culling
+    bool frustumCulling = true;
+    bool cullWithEditorCamera = false;   // false = con la cámara de juego (si no hay ninguna, con la del editor)
+    bool showFrustums = true;
+    int drawnObjects = 0;
+    int culledObjects = 0;
+    bool showOctree = false;
+    int octreeTests = 0;      // tests de caja del último culling con octree
+    int octreeObjects = 0;    // objetos en el octree (lo que costaría comprobarlos uno a uno)
+    int octreeNodes = 0;
+
     void SetVSync(bool enable);
     bool showRay = false;
     bool hasLastRay = false;
@@ -44,6 +58,14 @@ private:
     void CreateDebugResources();
     void DrawAABB(const glm::vec3& mn, const glm::vec3& mx, const glm::vec3& color) const;
     void DrawAABBs(GameObject* go) const;
+    void DrawBox(const glm::vec3 corners[8], const glm::vec3& color) const;
+    void DrawFrustum(const glm::mat4& viewProj, const glm::vec3& color) const;
+    void DrawCameraFrustums(GameObject* go) const;
+
+    Frustum cullFrustum;
+    std::unordered_set<const GameObject*> visibleObjects;
+    std::vector<GameObject*> visibleList;
+    bool hasCullFrustum = false;
 
     unsigned int debugProgram = 0;
     unsigned int gridVAO = 0, gridVBO = 0;

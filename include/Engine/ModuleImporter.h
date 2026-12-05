@@ -21,6 +21,10 @@ public:
     GameObject* LoadFBX(const std::string& path);
     // Importa la textura a Library (si hace falta) y se la pone a 'target' y a todos sus hijos
     void LoadTexture(const std::string& path, GameObject* target);
+    // Borra el asset, su .meta y todo lo que generó en Library. false si algún GameObject usa sus recursos
+    bool DeleteAsset(const std::filesystem::path& assetFile);
+    // Regenera lo que el asset tiene en Library con las opciones de importado guardadas en su .meta
+    bool ReimportAsset(const std::filesystem::path& assetFile);
 
 private:
     void ImportAssets();   // recorre Assets/ e importa lo que falte en Library/

@@ -11,6 +11,10 @@
 #include "SceneSerializer.h"
 #include <string>
 #include <SDL3/SDL.h>
+#include "ComponentCamera.h"
+#include <glm/gtc/quaternion.hpp>
+#include <cstring>
+#include <cstdint>
 
 ModuleScene::ModuleScene(Application* app) : Module(app) {}
 
@@ -31,6 +35,9 @@ bool ModuleScene::Init() {
         App->camera->Focus();
         selected = nullptr;
     }
+    // Cámara de juego por defecto, con la vista inicial del editor
+    CreateCamera(root);
+
     return true;
 }
 
@@ -155,4 +162,104 @@ void ModuleScene::DestroyGameObject(GameObject* go) {
     }
 
     delete go;
+}
+
+static ComponentCamera* FindActiveCamera(GameObject* go) {
+    if (!go->active) return nullptr;
+
+    ComponentCamera* camera = go->GetComponent<ComponentCamera>(ComponentType::CAMERA);
+    if (camera != nullptr && camera->IsActive()) return camera;
+
+    for (GameObject* child : go->children) {
+        if (ComponentCamera* found = FindActiveCamera(child)) return found;
+    }
+    return nullptr;
+}
+
+ComponentCamera* ModuleScene::GetMainCamera() const {
+    return root ? FindActiveCamera(root) : nullptr;
+}
+
+GameObject* ModuleScene::CreateCamera(GameObject* parent) {
+    GameObject* go = new GameObject("Camera", parent);
+
+    ComponentTransform* transform = go->CreateComponent<ComponentTransform>(ComponentType::TRANSFORM);
+    transform->position = App->camera->Position;
+    transform->rotation = glm::quatLookAt(App->camera->Front, App->camera->Up);
+    transform->eulerRotation = glm::degrees(glm::eulerAngles(transform->rotation));
+
+    go->CreateComponent<ComponentCamera>(ComponentType::CAMERA);
+    return go;
+}
+
+// ---------------- Octree ----------------
+
+static void Mix(uint64_t& hash, uint64_t value) {
+    hash = (hash ^ value) * 1099511628211ULL;   // FNV-1a
+}
+
+static void MixFloat(uint64_t& hash, float value) {
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    Mix(hash, bits);
+}
+
+// Resume en 'hash' todo lo que afecta a las cajas del octree. Solo cuentan los GameObjects con una malla
+// en su subárbol: así mover una cámara (o un vacío) no obliga a reconstruir el árbol.
+static bool HashGameObject(GameObject* go, uint64_t& hash) {
+    uint64_t local = 14695981039346656037ULL;
+    Mix(local, go->uid);
+    Mix(local, go->active ? 1 : 0);
+    Mix(local, go->children.size());
+
+    ComponentTransform* transform = go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
+    if (transform != nullptr) {
+        MixFloat(local, transform->position.x); MixFloat(local, transform->position.y); MixFloat(local, transform->position.z);
+        MixFloat(local, transform->rotation.x); MixFloat(local, transform->rotation.y);
+        MixFloat(local, transform->rotation.z); MixFloat(local, transform->rotation.w);
+        MixFloat(local, transform->scale.x); MixFloat(local, transform->scale.y); MixFloat(local, transform->scale.z);
+    }
+
+    ComponentMesh* mesh = go->GetComponent<ComponentMesh>(ComponentType::MESH);
+    bool hasMesh = (mesh != nullptr && mesh->GetResource() != nullptr);
+    if (hasMesh) Mix(local, reinterpret_cast<uintptr_t>(mesh->GetResource()));
+
+    for (GameObject* child : go->children) {
+        if (HashGameObject(child, local)) hasMesh = true;
+    }
+
+    if (hasMesh) Mix(hash, local);
+    return hasMesh;
+}
+
+static void CollectOctreeEntries(GameObject* go, std::vector<Octree::Entry>& out) {
+    if (!go->active) return;
+
+    Octree::Entry entry;
+    entry.go = go;
+    if (go->GetMeshWorldAABB(entry.boxMin, entry.boxMax)) out.push_back(entry);
+
+    for (GameObject* child : go->children) CollectOctreeEntries(child, out);
+}
+
+void ModuleScene::RefreshOctree() {
+    if (root == nullptr) {
+        octree.Clear();
+        octreeSignature = 0;
+        return;
+    }
+
+    uint64_t hash = 14695981039346656037ULL;
+    HashGameObject(root, hash);
+    if (hash == octreeSignature) return;   // nada ha cambiado
+
+    std::vector<Octree::Entry> entries;
+    CollectOctreeEntries(root, entries);
+    octree.Build(std::move(entries));
+    octreeSignature = hash;
+}
+
+Octree& ModuleScene::GetOctree() {
+    RefreshOctree();   // siempre al día, aunque la escena haya cambiado este mismo frame
+    return octree;
 }

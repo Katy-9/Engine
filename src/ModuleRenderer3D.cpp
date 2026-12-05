@@ -9,6 +9,9 @@
 #include "ComponentMaterial.h"
 #include "ResourceMesh.h"
 #include "Log.h"
+#include "ComponentCamera.h"
+#include "Octree.h"
+#include <unordered_set>
 
 #include <vector>
 #include <glad/glad.h>
@@ -134,51 +137,58 @@ void ModuleRenderer3D::CreateFramebuffer(int width, int height) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-void DrawGameObject(GameObject* go, unsigned int shader, bool wireframe) {
+void DrawGameObject(GameObject* go, unsigned int shader, bool wireframe, const std::unordered_set<const GameObject*>* visible, int& drawn, int& culled) {
     if (!go->active) return;
 
     ComponentMesh* mesh = go->GetComponent<ComponentMesh>(ComponentType::MESH);
     ComponentTransform* transform = go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
 
     if (mesh && transform) {
-        unsigned int modelLoc = glGetUniformLocation(shader, "model");
-        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(transform->GetGlobalMatrix()));
+        // Frustum culling: si la AABB de la malla queda fuera de algún plano, no se dibuja
+        if (visible != nullptr && visible->count(go) == 0) {   // el octree no lo ha marcado como visible
+            ++culled;
+        }
+        else {
+            ++drawn;
 
-        ComponentMaterial* material = go->GetComponent<ComponentMaterial>(ComponentType::MATERIAL);
-        if (material) {
-            unsigned int tintLoc = glGetUniformLocation(shader, "colorTint");
-            glUniform4fv(tintLoc, 1, material->colorTint);
-            unsigned int hasTexLoc = glGetUniformLocation(shader, "hasTexture");
+            unsigned int modelLoc = glGetUniformLocation(shader, "model");
+            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(transform->GetGlobalMatrix()));
 
-            // Lógica para elegir qué textura usar
-            unsigned int textureToUse = material->GetTextureID();
-            if (material->useCheckerTexture) {
-                textureToUse = checkerTextureID; // Usamos el ajedrez si el botón está pulsado
-            }
+            ComponentMaterial* material = go->GetComponent<ComponentMaterial>(ComponentType::MATERIAL);
+            if (material) {
+                unsigned int tintLoc = glGetUniformLocation(shader, "colorTint");
+                glUniform4fv(tintLoc, 1, material->colorTint);
+                unsigned int hasTexLoc = glGetUniformLocation(shader, "hasTexture");
 
-            if (textureToUse != 0) {
-                glUniform1i(hasTexLoc, 1);
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, textureToUse);
-                glUniform1i(glGetUniformLocation(shader, "ourTexture"), 0);
+                // Lógica para elegir qué textura usar
+                unsigned int textureToUse = material->GetTextureID();
+                if (material->useCheckerTexture) {
+                    textureToUse = checkerTextureID; // Usamos el ajedrez si el botón está pulsado
+                }
+
+                if (textureToUse != 0) {
+                    glUniform1i(hasTexLoc, 1);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, textureToUse);
+                    glUniform1i(glGetUniformLocation(shader, "ourTexture"), 0);
+                }
+                else {
+                    glUniform1i(hasTexLoc, 0);
+                    glBindTexture(GL_TEXTURE_2D, 0);
+                }
             }
             else {
-                glUniform1i(hasTexLoc, 0);
-                glBindTexture(GL_TEXTURE_2D, 0);
+                glUniform4f(glGetUniformLocation(shader, "colorTint"), 1.0f, 1.0f, 1.0f, 1.0f);
+                glUniform1i(glGetUniformLocation(shader, "hasTexture"), 0);
             }
-        }
 
-        else {
-            glUniform4f(glGetUniformLocation(shader, "colorTint"), 1.0f, 1.0f, 1.0f, 1.0f);
-            glUniform1i(glGetUniformLocation(shader, "hasTexture"), 0);
+            mesh->Draw(shader, wireframe);
+            glBindTexture(GL_TEXTURE_2D, 0);
         }
-
-        mesh->Draw(shader, wireframe);
-        glBindTexture(GL_TEXTURE_2D, 0);
     }
 
     for (GameObject* child : go->children) {
-        DrawGameObject(child, shader, wireframe);
+        DrawGameObject(child, shader, wireframe, visible, drawn, culled);
     }
 }
 
@@ -257,18 +267,15 @@ void ModuleRenderer3D::CreateDebugResources() {
     glBindVertexArray(0);
 }
 
-void ModuleRenderer3D::DrawAABB(const glm::vec3& mn, const glm::vec3& mx, const glm::vec3& color) const {
-    auto corner = [&](int i) {
-        return glm::vec3((i & 1) ? mx.x : mn.x, (i & 2) ? mx.y : mn.y, (i & 4) ? mx.z : mn.z);
-        };
-
+// Dibuja las 12 aristas de una caja a partir de sus 8 esquinas (el bit i&1 = x, i&2 = y, i&4 = z)
+void ModuleRenderer3D::DrawBox(const glm::vec3 corners[8], const glm::vec3& color) const {
     float v[24 * 6];
     int n = 0;
     for (int i = 0; i < 8; ++i) {
         for (int bit : { 1, 2, 4 }) {
             if (i & bit) continue;   // cada arista = dos esquinas que difieren en un solo bit (12 aristas)
             for (int k : { i, i | bit }) {
-                const glm::vec3 p = corner(k);
+                const glm::vec3& p = corners[k];
                 v[n++] = p.x; v[n++] = p.y; v[n++] = p.z;
                 v[n++] = color.x; v[n++] = color.y; v[n++] = color.z;
             }
@@ -281,13 +288,46 @@ void ModuleRenderer3D::DrawAABB(const glm::vec3& mn, const glm::vec3& mx, const 
     glDrawArrays(GL_LINES, 0, 24);
 }
 
+void ModuleRenderer3D::DrawAABB(const glm::vec3& mn, const glm::vec3& mx, const glm::vec3& color) const {
+    glm::vec3 corners[8];
+    for (int i = 0; i < 8; ++i) {
+        corners[i] = glm::vec3((i & 1) ? mx.x : mn.x, (i & 2) ? mx.y : mn.y, (i & 4) ? mx.z : mn.z);
+    }
+    DrawBox(corners, color);
+}
+
+// El frustum es el cubo NDC (-1..1) llevado al mundo con la inversa de proyección * vista
+void ModuleRenderer3D::DrawFrustum(const glm::mat4& viewProj, const glm::vec3& color) const {
+    const glm::mat4 inverse = glm::inverse(viewProj);
+    glm::vec3 corners[8];
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec4 world = inverse * glm::vec4((i & 1) ? 1.0f : -1.0f, (i & 2) ? 1.0f : -1.0f, (i & 4) ? 1.0f : -1.0f, 1.0f);
+        corners[i] = glm::vec3(world) / world.w;
+    }
+    DrawBox(corners, color);
+}
+
+void ModuleRenderer3D::DrawCameraFrustums(GameObject* go) const {
+    if (!go->active) return;
+
+    const ComponentCamera* camera = go->GetComponent<ComponentCamera>(ComponentType::CAMERA);
+    if (camera != nullptr && camera->IsActive() && camera->drawFrustum) {
+        const glm::mat4 viewProj = camera->GetProjectionMatrix(App->camera->aspectRatio) * camera->GetViewMatrix();
+        const bool isMain = (camera == App->scene->GetMainCamera());
+        DrawFrustum(viewProj, isMain ? glm::vec3(0.0f, 1.0f, 1.0f) : glm::vec3(0.5f));   // cian la principal, gris el resto
+    }
+    for (GameObject* child : go->children) DrawCameraFrustums(child);
+}
+
 void ModuleRenderer3D::DrawAABBs(GameObject* go) const {
     if (!go->active) return;
 
     glm::vec3 mn, mx;
-    if (go->GetComponent<ComponentMesh>(ComponentType::MESH) && go->GetWorldAABB(mn, mx)) {
-        const glm::vec3 color = (go == App->scene->selected) ? glm::vec3(1.0f, 1.0f, 0.0f) : glm::vec3(0.6f);
-        DrawAABB(mn, mx, color);   // amarillo si es el seleccionado, gris el resto
+    if (go->GetMeshWorldAABB(mn, mx)) {
+        glm::vec3 color(0.6f);                                                                  // gris: dentro del frustum
+        if (hasCullFrustum && !cullFrustum.Intersects(mn, mx)) color = glm::vec3(1.0f, 0.2f, 0.2f);   // rojo: descartada por el culling
+        if (go == App->scene->selected) color = glm::vec3(1.0f, 1.0f, 0.0f);                    // amarillo: seleccionado
+        DrawAABB(mn, mx, color);
     }
     for (GameObject* child : go->children) DrawAABBs(child);
 }
@@ -367,8 +407,33 @@ update_status ModuleRenderer3D::PostUpdate(float dt) {
     glUniformMatrix4fv(glGetUniformLocation(defaultShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(glGetUniformLocation(defaultShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
 
+    // Frustum culling: con la cámara de juego si existe (o si no, con la del editor)
+    // Frustum culling con octree: con la cámara de juego si existe (o si no, con la del editor)
+    drawnObjects = 0;
+    culledObjects = 0;
+    hasCullFrustum = frustumCulling;
+    if (frustumCulling) {
+        const ComponentCamera* gameCamera = cullWithEditorCamera ? nullptr : App->scene->GetMainCamera();
+        const glm::mat4 cullViewProj = gameCamera
+            ? gameCamera->GetProjectionMatrix(App->camera->aspectRatio) * gameCamera->GetViewMatrix()
+            : projection * view;
+        cullFrustum = Frustum::FromMatrix(cullViewProj);
+
+        // El octree descarta ramas enteras del espacio con un solo test
+        const Octree& octree = App->scene->GetOctree();
+        visibleList.clear();
+        octree.CollectVisible(cullFrustum, visibleList);
+        visibleObjects.clear();
+        visibleObjects.insert(visibleList.begin(), visibleList.end());
+
+        octreeTests = octree.GetLastTestCount();
+        octreeObjects = octree.GetObjectCount();
+        octreeNodes = octree.GetNodeCount();
+    }
+
     if (App->scene->GetRoot()) {
-        DrawGameObject(App->scene->GetRoot(), defaultShaderProgram, wireframe);
+        DrawGameObject(App->scene->GetRoot(), defaultShaderProgram, wireframe,
+            hasCullFrustum ? &visibleObjects : nullptr, drawnObjects, culledObjects);
     }
 
     // --- 2. CONTORNO DE SELECCIÓN TRANSLÚCIDO (STENCIL BUFFER + ALPHA BLEND) ---
@@ -418,7 +483,13 @@ update_status ModuleRenderer3D::PostUpdate(float dt) {
     if (showGrid) glDrawArrays(GL_LINES, 0, gridVertexCount);
     if (showAxis) glDrawArrays(GL_LINES, gridVertexCount, 6);
 
-    if (showAABB && App->scene->GetRoot()) DrawAABBs(App->scene->GetRoot());
+    if (showFrustums && App->scene->GetRoot()) DrawCameraFrustums(App->scene->GetRoot());
+
+    if (showOctree) {
+        std::vector<Octree::Box> boxes;
+        App->scene->GetOctree().CollectNodeBoxes(boxes);
+        for (const Octree::Box& box : boxes) DrawAABB(box.min, box.max, glm::vec3(0.2f, 0.6f, 1.0f));
+    }
 
     if (showRay && hasLastRay) {
         float rayVerts[2 * 6] = {

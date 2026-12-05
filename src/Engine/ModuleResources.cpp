@@ -97,6 +97,49 @@ ResourceMesh* ModuleResources::LoadMesh(uint64_t uuid) {
     return mesh;
 }
 
+namespace {
+    GLint WrapMode(int wrap) {
+        switch (wrap) {
+        case 1: return GL_CLAMP_TO_EDGE;
+        case 2: return GL_MIRRORED_REPEAT;
+        default: return GL_REPEAT;
+        }
+    }
+
+    // Sube los píxeles a la GPU con el filtrado y el wrapping elegidos al importar
+    void UploadTexture(ResourceTexture* texture, const TextureData& data) {
+        if (texture->id != 0) glDeleteTextures(1, &texture->id);
+        texture->width = data.width;
+        texture->height = data.height;
+
+        glGenTextures(1, &texture->id);
+        glBindTexture(GL_TEXTURE_2D, texture->id);
+
+        const GLint wrap = WrapMode(data.wrap);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+
+        switch (data.filter) {
+        case 0:
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            break;
+        case 1:
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            break;
+        default:
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            break;
+        }
+
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, data.width, data.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.pixels.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+}
+
 ResourceTexture* ModuleResources::LoadTexture(uint64_t uuid) {
     if (Resource* existing = Find(uuid)) {
         return existing->GetType() == ResourceType::TEXTURE ? static_cast<ResourceTexture*>(existing) : nullptr;
@@ -113,15 +156,8 @@ ResourceTexture* ModuleResources::LoadTexture(uint64_t uuid) {
     texture->width = data.width;
     texture->height = data.height;
 
-    glGenTextures(1, &texture->id);
-    glBindTexture(GL_TEXTURE_2D, texture->id);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, texture->width, texture->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.pixels.data());
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    UploadTexture(texture, data);
+
     return texture;
 }
 
@@ -155,4 +191,31 @@ size_t ModuleResources::Count(ResourceType type) const {
         if (entry.second->GetType() == type) ++n;
     }
     return n;
+}
+
+bool ModuleResources::ReloadTexture(uint64_t uuid) {
+    Resource* existing = Find(uuid);
+    if (existing == nullptr || existing->GetType() != ResourceType::TEXTURE) return false;   // no estaba en memoria: se cargará al usarla
+
+    TextureData data;
+    if (!ReadTextureFile(GetLibraryFile("Textures", uuid, ".ktex"), data)) return false;
+
+    UploadTexture(static_cast<ResourceTexture*>(existing), data);
+    return true;
+}
+
+bool ModuleResources::IsInUse(uint64_t uuid) const {
+    const Resource* resource = Find(uuid);
+    return resource != nullptr && resource->GetReferenceCount() > 0;
+}
+
+bool ModuleResources::Unload(uint64_t uuid) {
+    const auto it = resources.find(uuid);
+    if (it == resources.end()) return true;
+    if (it->second->GetReferenceCount() > 0) return false;
+
+    const auto key = keyToUUID.find(it->second->GetKey());
+    if (key != keyToUUID.end() && key->second == uuid) keyToUUID.erase(key);
+    resources.erase(it);
+    return true;
 }

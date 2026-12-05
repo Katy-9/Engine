@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <cstdlib>
 
 namespace fs = std::filesystem;
 
@@ -57,6 +58,57 @@ static std::string ToLower(std::string s) {
 
 static bool IsTextureExtension(const std::string& ext) {
     return ext == ".png" || ext == ".tga" || ext == ".dds" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp";
+}
+
+// Aplica las opciones de importado a los píxeles ya decodificados: flips + muestreo
+static void ApplyTextureOptions(const TextureImportOptions& options, TextureData& data) {
+    data.filter = options.filter;
+    data.wrap = options.wrap;
+
+    const size_t rowBytes = (size_t)data.width * 4;
+    unsigned char* pixels = data.pixels.data();
+
+    if (options.flipY) {
+        for (int y = 0; y < data.height / 2; ++y) {
+            unsigned char* top = pixels + (size_t)y * rowBytes;
+            unsigned char* bottom = pixels + (size_t)(data.height - 1 - y) * rowBytes;
+            std::swap_ranges(top, top + rowBytes, bottom);
+        }
+    }
+    if (options.flipX) {
+        for (int y = 0; y < data.height; ++y) {
+            unsigned char* row = pixels + (size_t)y * rowBytes;
+            for (int x = 0; x < data.width / 2; ++x) {
+                std::swap_ranges(row + (size_t)x * 4, row + (size_t)x * 4 + 4, row + (size_t)(data.width - 1 - x) * 4);
+            }
+        }
+    }
+}
+
+// Qué hay en Library por culpa de este asset: ficheros y UUID de sus recursos
+static void GatherLibraryContents(const MetaFile& meta, const std::string& ext, const ModuleResources& resources,
+    std::vector<std::string>& files, std::vector<uint64_t>& uuids) {
+    const uint64_t guid = meta.GetUUID("guid");
+    if (guid == 0) return;
+
+    if (IsTextureExtension(ext)) {
+        files.push_back(resources.GetLibraryFile("Textures", guid, ".ktex"));
+        uuids.push_back(guid);
+        return;
+    }
+
+    // FBX: el modelo, una malla por cada "mesh.N" y las texturas embebidas ("tex.<nombre>")
+    files.push_back(resources.GetLibraryFile("Models", guid, ".kmodel"));
+    for (const auto& entry : meta.GetValues()) {
+        const bool isMesh = entry.first.rfind("mesh.", 0) == 0;
+        const bool isEmbedded = entry.first.rfind("tex.", 0) == 0;
+        if (!isMesh && !isEmbedded) continue;
+
+        const uint64_t uuid = std::strtoull(entry.second.c_str(), nullptr, 10);
+        if (uuid == 0) continue;
+        files.push_back(resources.GetLibraryFile(isMesh ? "Meshes" : "Textures", uuid, isMesh ? ".kmesh" : ".ktex"));
+        uuids.push_back(uuid);
+    }
 }
 
 // Copia la imagen que DevIL tiene activa a TextureData, convertida a RGBA de 8 bits
@@ -147,10 +199,30 @@ static void DecomposeNode(const aiNode* node, ModelNode& out) {
     out.rotation = glm::quat(rotation.w, rotation.x, rotation.y, rotation.z);
 }
 
+// Un nodo sin geometría que es una cámara o una luz del FBX se descarta si el usuario lo pidió
+static bool IsIgnoredNode(const aiScene* scene, const aiNode* node, const ModelImportOptions& options) {
+    if (node->mNumMeshes > 0) return false;   // un nodo con geometría nunca se descarta
+
+    if (options.ignoreCameras) {
+        for (unsigned int i = 0; i < scene->mNumCameras; ++i) {
+            if (scene->mCameras[i]->mName == node->mName) return true;
+        }
+    }
+    if (options.ignoreLights) {
+        for (unsigned int i = 0; i < scene->mNumLights; ++i) {
+            if (scene->mLights[i]->mName == node->mName) return true;
+        }
+    }
+    return false;
+}
+
 // Aplana el árbol de nodos de Assimp en ModelData (padres siempre antes que sus hijos).
 // Un nodo con una sola malla la lleva dentro; con varias, cada malla va en un hijo.
 static void BuildNodes(const aiScene* scene, const aiNode* node, int parent, const std::string& nameOverride,
-    const std::vector<uint64_t>& meshUUIDs, const std::vector<uint64_t>& meshTextures, ModelData& model) {
+    const std::vector<uint64_t>& meshUUIDs, const std::vector<uint64_t>& meshTextures,
+    const ModelImportOptions& options, ModelData& model) {
+
+    if (parent >= 0 && IsIgnoredNode(scene, node, options)) return;   // se descarta con todo su subárbol
 
     ModelNode entry;
     entry.name = !nameOverride.empty() ? nameOverride
@@ -181,7 +253,7 @@ static void BuildNodes(const aiScene* scene, const aiNode* node, int parent, con
     }
 
     for (unsigned int i = 0; i < node->mNumChildren; ++i) {
-        BuildNodes(scene, node->mChildren[i], index, "", meshUUIDs, meshTextures, model);
+        BuildNodes(scene, node->mChildren[i], index, "", meshUUIDs, meshTextures, options, model);
     }
 }
 
@@ -272,12 +344,17 @@ uint64_t ModuleImporter::ImportTextureFile(const fs::path& file) {
     if (uuid == 0) uuid = App->resources->GenerateUUID();
     meta.SetUUID("guid", uuid);
 
+    // Opciones de importado: se leen del .meta (y se escriben, para que el usuario las vea ahí)
+    const TextureImportOptions options = ReadTextureOptions(meta);
+    WriteTextureOptions(meta, options);
+
     const std::string libFile = App->resources->GetLibraryFile("Textures", uuid, ".ktex");
     std::error_code ec;
     if (!fs::exists(libFile, ec)) {
         TextureData data;
         data.name = AssetKey(assetFile);
         if (!DecodeImageFile(assetFile.string(), data)) return 0;
+        ApplyTextureOptions(options, data);
 
         if (!WriteTextureFile(libFile, data)) {
             LOG("Could not write texture to Library: %s", libFile.c_str());
@@ -335,6 +412,10 @@ uint64_t ModuleImporter::ImportFBX(const fs::path& assetFile, const fs::path& so
     MetaFile meta(assetFile.string() + ".meta");
     const std::string key = AssetKey(assetFile);
     std::error_code ec;
+
+    // Opciones de importado: se leen del .meta (y se escriben, para que el usuario las vea ahí)
+    const ModelImportOptions options = ReadModelOptions(meta);
+    WriteModelOptions(meta, options);
 
     // ¿Ya importado? El .meta tiene su UUID y están todos los ficheros de Library
     uint64_t modelUUID = meta.GetUUID("guid");
@@ -418,8 +499,15 @@ uint64_t ModuleImporter::ImportFBX(const fs::path& assetFile, const fs::path& so
 
     ModelData model;
     model.name = assetFile.stem().string();
-    BuildNodes(scene, scene->mRootNode, -1, model.name, meshUUIDs, meshTextures, model);
+    BuildNodes(scene, scene->mRootNode, -1, model.name, meshUUIDs, meshTextures, options, model);
     aiReleaseImport(scene);
+
+    // Las opciones que afectan a todo el modelo se aplican sobre el nodo raíz
+    ModelNode& rootNode = model.nodes[0];
+    rootNode.scale *= options.scale;
+    if (options.upAxis == 1) {   // Z arriba -> Y arriba
+        rootNode.rotation = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f)) * rootNode.rotation;
+    }
 
     const std::string modelFile = App->resources->GetLibraryFile("Models", modelUUID, ".kmodel");
     if (!WriteModelFile(modelFile, model)) {
@@ -499,4 +587,57 @@ void ModuleImporter::ApplyTextureRecursive(ResourceTexture* texture, GameObject*
     ComponentMaterial* material = go->GetComponent<ComponentMaterial>(ComponentType::MATERIAL);
     if (material) material->SetTexture(texture);
     for (GameObject* child : go->children) ApplyTextureRecursive(texture, child);
+}
+
+bool ModuleImporter::DeleteAsset(const fs::path& assetFile) {
+    const std::string ext = ToLower(assetFile.extension().string());
+    MetaFile meta(assetFile.string() + ".meta");
+
+    std::vector<std::string> libraryFiles;
+    std::vector<uint64_t> uuids;
+    GatherLibraryContents(meta, ext, *App->resources, libraryFiles, uuids);
+
+    // Si algún GameObject usa sus recursos no se puede borrar: se quedarían apuntando a algo que ya no existe
+    for (uint64_t uuid : uuids) {
+        if (App->resources->IsInUse(uuid)) {
+            LOG("Cannot delete %s: a GameObject is using one of its resources", assetFile.filename().string().c_str());
+            return false;
+        }
+    }
+
+    for (uint64_t uuid : uuids) App->resources->Unload(uuid);
+
+    std::error_code ec;
+    for (const std::string& file : libraryFiles) fs::remove(file, ec);
+    fs::remove(assetFile.string() + ".meta", ec);
+    fs::remove(assetFile, ec);
+    if (ec) {
+        LOG("Could not delete %s: %s", assetFile.string().c_str(), ec.message().c_str());
+        return false;
+    }
+
+    LOG("Asset deleted: %s", assetFile.filename().string().c_str());
+    return true;
+}
+
+bool ModuleImporter::ReimportAsset(const fs::path& assetFile) {
+    const std::string ext = ToLower(assetFile.extension().string());
+    MetaFile meta(assetFile.string() + ".meta");
+    const uint64_t guid = meta.GetUUID("guid");
+    std::error_code ec;
+
+    if (IsTextureExtension(ext)) {
+        if (guid != 0) fs::remove(App->resources->GetLibraryFile("Textures", guid, ".ktex"), ec);
+        const uint64_t uuid = ImportTextureFile(assetFile);
+        if (uuid == 0) return false;
+        App->resources->ReloadTexture(uuid);   // si ya estaba en memoria, se actualiza al instante
+        return true;
+    }
+
+    if (ext == ".fbx") {
+        // Sin el modelo en Library, ImportFBX regenera todo con las opciones nuevas
+        if (guid != 0) fs::remove(App->resources->GetLibraryFile("Models", guid, ".kmodel"), ec);
+        return ImportFBX(assetFile, assetFile) != 0;
+    }
+    return false;
 }

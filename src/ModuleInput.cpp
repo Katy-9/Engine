@@ -40,7 +40,7 @@ update_status ModuleInput::PreUpdate(float dt) {
                 LOG("FBX file dropped! Loading...");
                 App->importer->LoadFBX(filePath);
             }
-            else if (extension == "png" || extension == "dds" || extension == "tga") {
+            else if (extension == "png" || extension == "dds" || extension == "tga" || extension == "jpg" || extension == "jpeg" || extension == "bmp") {
                 LOG("Texture dropped! File: %s", filePath.c_str());
 
                 App->importer->LoadTexture(filePath, App->scene->selected);

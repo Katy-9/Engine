@@ -12,6 +12,7 @@
 #include "Log.h"
 #include <SDL3/SDL.h>
 #include <unordered_map>
+#include "ComponentCamera.h"
 
 extern Application* App;
 
@@ -57,6 +58,17 @@ namespace {
         return c;
     }
 
+    JsonValue SerializeCamera(const ComponentCamera* cam) {
+        JsonValue c = JsonValue::Object();
+        c.Set("type", "Camera");
+        c.Set("active", cam->IsActive());
+        c.Set("fov", cam->fov);
+        c.Set("near", cam->nearPlane);
+        c.Set("far", cam->farPlane);
+        c.Set("drawFrustum", cam->drawFrustum);
+        return c;
+    }
+
     void SerializeGameObject(GameObject* go, uint64_t parentUID, JsonValue& list) {
         JsonValue obj = JsonValue::Object();
         obj.Set("uid", JsonValue::UUID(go->uid));
@@ -70,6 +82,7 @@ namespace {
             case ComponentType::TRANSFORM: components.Push(SerializeTransform(static_cast<ComponentTransform*>(comp))); break;
             case ComponentType::MESH:      components.Push(SerializeMesh(static_cast<ComponentMesh*>(comp))); break;
             case ComponentType::MATERIAL:  components.Push(SerializeMaterial(static_cast<ComponentMaterial*>(comp))); break;
+            case ComponentType::CAMERA:    components.Push(SerializeCamera(static_cast<ComponentCamera*>(comp))); break;
             default: break;   
             }
         }
@@ -138,6 +151,14 @@ namespace {
             ResourceTexture* texture = ResolveTexture(ref);
             if (texture != nullptr) m->SetTexture(texture);
             else if (ref.IsObject()) LOG("Scene: texture '%s' not found for '%s'", ref.Get("key").AsString().c_str(), go->name.c_str());
+        }
+        else if (type == "Camera") {
+            ComponentCamera* cam = go->CreateComponent<ComponentCamera>(ComponentType::CAMERA);
+            SetActive(cam, data);
+            cam->fov = data.Get("fov").AsFloat(60.0f);
+            cam->nearPlane = data.Get("near").AsFloat(0.3f);
+            cam->farPlane = data.Get("far").AsFloat(300.0f);
+            cam->drawFrustum = data.Get("drawFrustum").AsBool(true);
         }
         else {
             LOG("Scene: unknown component type '%s' ignored", type.c_str());

@@ -19,6 +19,7 @@
 #include "ModuleResources.h"
 #include "ResourceMesh.h"
 #include "ResourceTexture.h"
+#include "ComponentCamera.h"
 
 
 #ifdef _WIN32
@@ -136,6 +137,10 @@ update_status ModuleEditor::Update(float dt) {
         if (showHierarchy) DrawHierarchy();
         if (showInspector) DrawInspector();
         if (showConfigurationWindow) DrawConfiguration();
+        if (showAssetsWindow) {
+            PlaceWindow(0.375f, 0.70f, 0.375f, 0.30f);
+            assetsPanel.Draw(&showAssetsWindow);
+        }
     }
     if (showAboutWindow) DrawAboutWindow();
 
@@ -224,6 +229,10 @@ update_status ModuleEditor::DrawMainMenuBar() {
                 App->scene->selected = empty;
             }
 
+            if (ImGui::MenuItem("Camera")) {
+                App->scene->selected = App->scene->CreateCamera(App->scene->GetRoot());
+            }
+
 			ImGui::Separator();
 
             if (ImGui::BeginMenu("3D Object")) {
@@ -248,6 +257,7 @@ update_status ModuleEditor::DrawMainMenuBar() {
             ImGui::MenuItem("Configuration", nullptr, &showConfigurationWindow);
             ImGui::MenuItem("About", nullptr, &showAboutWindow);
             ImGui::MenuItem("Resources", nullptr, &showResourcesWindow);
+            ImGui::MenuItem("Assets", nullptr, &showAssetsWindow);
             ImGui::EndMenu();
         }
 
@@ -412,25 +422,9 @@ void ModuleEditor::DrawSceneWindow() {
             App->renderer3D->lastRayEnd = rayOrigin + rayDir * 500.0f;
             App->renderer3D->hasLastRay = true;
 
-            GameObject* closestObj = nullptr;
-            float closestDist = FLT_MAX;
-
-            auto checkIntersections = [&](auto& self, GameObject* go) -> void {
-                if (!go->active) return;
-
-                if (go->GetComponent<ComponentMesh>(ComponentType::MESH) != nullptr) {
-                    float dist;
-                    if (go->RayAABBIntersection(rayOrigin, rayDir, dist)) {
-                        if (dist < closestDist) {
-                            closestDist = dist;
-                            closestObj = go;
-                        }
-                    }
-                }
-                for (GameObject* child : go->children) self(self, child);
-                };
-
-            checkIntersections(checkIntersections, App->scene->GetRoot());
+            // El octree descarta ramas enteras del espacio y devuelve la caja más cercana que corta el rayo
+            float closestDist = 0.0f;
+            GameObject* closestObj = App->scene->GetOctree().RayCast(rayOrigin, rayDir, closestDist);
 
             App->scene->selected = closestObj;
             if (closestObj) {
@@ -623,7 +617,7 @@ void ModuleEditor::DrawHierarchyNode(GameObject* go) {
 }
 
 void ModuleEditor::DrawConsole() {
-    PlaceWindow(0.00f, 0.70f, 0.75f, 0.30f);
+    PlaceWindow(0.00f, 0.70f, showAssetsWindow ? 0.375f : 0.75f, 0.30f);
     ImGui::Begin("Console (Engine Logs)", &showConsole);
     extern std::vector<std::string> g_EngineLog;
     for (const std::string& log : g_EngineLog) {
@@ -815,6 +809,19 @@ void ModuleEditor::DrawInspector() {
                 ImGui::Checkbox("Use Checker Texture", &material->useCheckerTexture);
             }
         }
+                ComponentCamera* camera = selectedGameObject->GetComponent<ComponentCamera>(ComponentType::CAMERA);
+        if (camera != nullptr) {
+            if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+                ImGui::SliderFloat("Field of View", &camera->fov, 10.0f, 150.0f, "%.1f deg");
+                ImGui::DragFloat("Near Plane", &camera->nearPlane, 0.05f, 0.01f, 1000.0f);
+                ImGui::DragFloat("Far Plane", &camera->farPlane, 1.0f, 0.1f, 100000.0f);
+                if (camera->farPlane <= camera->nearPlane) camera->farPlane = camera->nearPlane + 0.1f;
+                ImGui::Checkbox("Draw Frustum", &camera->drawFrustum);
+                ImGui::TextDisabled("%s", camera == App->scene->GetMainCamera()
+                    ? "Main camera (used for frustum culling)" : "Secondary camera");
+            }
+        }
+
     }
     else {
         ImGui::TextColored(ImVec4(0.5f, 0.5f, 0.5f, 1.0f), "Select a GameObject to inspect.");
@@ -890,6 +897,16 @@ void ModuleEditor::DrawConfiguration() {
         ImGui::Checkbox("Bounding boxes (AABB)", &App->renderer3D->showAABB);
         ImGui::Checkbox("Mouse Picking Ray", &App->renderer3D->showRay);
         ImGui::Checkbox("Selection Outline (Stencil)", &App->renderer3D->showOutline);
+        ImGui::Separator();
+        ImGui::Checkbox("Frustum culling", &App->renderer3D->frustumCulling);
+        ImGui::Checkbox("Cull with editor camera", &App->renderer3D->cullWithEditorCamera);
+        ImGui::Checkbox("Show camera frustums", &App->renderer3D->showFrustums);
+        ImGui::Text("Objects drawn: %d | culled: %d", App->renderer3D->drawnObjects, App->renderer3D->culledObjects);
+        ImGui::Checkbox("Show octree", &App->renderer3D->showOctree);
+        if (App->renderer3D->frustumCulling) {
+            ImGui::Text("Octree: %d nodes, %d objects", App->renderer3D->octreeNodes, App->renderer3D->octreeObjects);
+            ImGui::Text("Frustum tests: %d (%d without octree)", App->renderer3D->octreeTests, App->renderer3D->octreeObjects);
+        }
 
     }
 

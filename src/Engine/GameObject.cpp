@@ -50,25 +50,34 @@ void GameObject::Update(float dt) {
     }
 }
 
+bool GameObject::GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax) {
+    ComponentMesh* mesh = GetComponent<ComponentMesh>(ComponentType::MESH);
+    ComponentTransform* transform = GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
+    const ResourceMesh* res = mesh ? mesh->GetResource() : nullptr;
+    if (res == nullptr || transform == nullptr) return false;
+
+    const glm::mat4 m = transform->GetGlobalMatrix();
+    outMin = glm::vec3(FLT_MAX);
+    outMax = glm::vec3(-FLT_MAX);
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 corner((i & 1) ? res->aabbMax.x : res->aabbMin.x,
+            (i & 2) ? res->aabbMax.y : res->aabbMin.y,
+            (i & 4) ? res->aabbMax.z : res->aabbMin.z);
+        const glm::vec3 world = glm::vec3(m * glm::vec4(corner, 1.0f));
+        outMin = glm::min(outMin, world);
+        outMax = glm::max(outMax, world);
+    }
+    return true;
+}
+
 static void AccumulateAABB(GameObject* go, glm::vec3& mn, glm::vec3& mx, bool& found) {
     if (!go->active) return;
 
-    ComponentMesh* mesh = go->GetComponent<ComponentMesh>(ComponentType::MESH);
-    ComponentTransform* transform = go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
-
-    const ResourceMesh* res = mesh ? mesh->GetResource() : nullptr;
-
-    if (res && transform) {
-        const glm::mat4 m = transform->GetGlobalMatrix();
-        for (int i = 0; i < 8; ++i) {
-            const glm::vec3 corner((i & 1) ? res->aabbMax.x : res->aabbMin.x,
-                (i & 2) ? res->aabbMax.y : res->aabbMin.y,
-                (i & 4) ? res->aabbMax.z : res->aabbMin.z);
-            const glm::vec3 world = glm::vec3(m * glm::vec4(corner, 1.0f));
-            mn = glm::min(mn, world);
-            mx = glm::max(mx, world);
-            found = true;
-        }
+    glm::vec3 boxMin, boxMax;
+    if (go->GetMeshWorldAABB(boxMin, boxMax)) {
+        mn = glm::min(mn, boxMin);
+        mx = glm::max(mx, boxMax);
+        found = true;
     }
     for (GameObject* child : go->children) AccumulateAABB(child, mn, mx, found);
 }
