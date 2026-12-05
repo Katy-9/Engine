@@ -619,7 +619,6 @@ void ModuleEditor::DrawHierarchyNode(GameObject* go) {
 void ModuleEditor::DrawConsole() {
     PlaceWindow(0.00f, 0.70f, showAssetsWindow ? 0.375f : 0.75f, 0.30f);
     ImGui::Begin("Console (Engine Logs)", &showConsole);
-    extern std::vector<std::string> g_EngineLog;
     for (const std::string& log : g_EngineLog) {
         ImGui::TextUnformatted(log.c_str());
     }
@@ -837,12 +836,11 @@ void ModuleEditor::DrawConfiguration() {
     if (ImGui::CollapsingHeader("Application", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Text("Kuroko Engine v%s", ENGINE_VERSION);
 
-        const std::vector<float>& fps = App->fps_history;
-        if (!fps.empty()) {
-            char title[32];
-            snprintf(title, sizeof(title), "Framerate %.1f", fps.back());
-            ImGui::PlotHistogram("##framerate", fps.data(), (int)fps.size(), 0, title, 0.0f, FLT_MAX, ImVec2(310, 100));
-        }
+        const auto& fps = App->fps_history;
+        const int latest = (App->fps_history_offset + Application::FPS_HISTORY_SIZE - 1) % Application::FPS_HISTORY_SIZE;
+        char title[32];
+        snprintf(title, sizeof(title), "Framerate %.1f", fps[latest]);
+        ImGui::PlotHistogram("##framerate", fps.data(), (int)fps.size(), App->fps_history_offset, title, 0.0f, FLT_MAX, ImVec2(310, 100));
     }
 
     if (ImGui::CollapsingHeader("Memory", ImGuiTreeNodeFlags_DefaultOpen)) {

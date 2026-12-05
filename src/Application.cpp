@@ -53,11 +53,8 @@ update_status Application::Update() {
     lastTime = currentTime;
 
     if (dt > 0.0f) {
-        float fps = 1.0f / dt;
-        fps_history.push_back(fps);
-        if (fps_history.size() > 100) {
-            fps_history.erase(fps_history.begin());
-        }
+        fps_history[fps_history_offset] = 1.0f / dt;
+        fps_history_offset = (fps_history_offset + 1) % FPS_HISTORY_SIZE;
     }
 
     for (auto* mod : modules) {

@@ -13,7 +13,7 @@ static uint64_t NewGameObjectUID() {
     return id;
 }
 
-GameObject::GameObject(std::string name, GameObject* parent) : uid(NewGameObjectUID()), name(name), parent(parent) {
+GameObject::GameObject(const std::string& name, GameObject* parent) : uid(NewGameObjectUID()), name(name), parent(parent) {
     if (parent != nullptr) {
         parent->children.push_back(this);
     }
@@ -50,9 +50,9 @@ void GameObject::Update(float dt) {
     }
 }
 
-bool GameObject::GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax) {
-    ComponentMesh* mesh = GetComponent<ComponentMesh>(ComponentType::MESH);
-    ComponentTransform* transform = GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
+bool GameObject::GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax) const {
+    const ComponentMesh* mesh = GetComponent<ComponentMesh>(ComponentType::MESH);
+    const ComponentTransform* transform = GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
     const ResourceMesh* res = mesh ? mesh->GetResource() : nullptr;
     if (res == nullptr || transform == nullptr) return false;
 
@@ -70,7 +70,7 @@ bool GameObject::GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax) {
     return true;
 }
 
-static void AccumulateAABB(GameObject* go, glm::vec3& mn, glm::vec3& mx, bool& found) {
+static void AccumulateAABB(const GameObject* go, glm::vec3& mn, glm::vec3& mx, bool& found) {
     if (!go->active) return;
 
     glm::vec3 boxMin, boxMax;
@@ -79,22 +79,23 @@ static void AccumulateAABB(GameObject* go, glm::vec3& mn, glm::vec3& mx, bool& f
         mx = glm::max(mx, boxMax);
         found = true;
     }
-    for (GameObject* child : go->children) AccumulateAABB(child, mn, mx, found);
+    for (const GameObject* child : go->children) AccumulateAABB(child, mn, mx, found);
 }
 
-bool GameObject::GetWorldAABB(glm::vec3& outMin, glm::vec3& outMax) {
+bool GameObject::GetWorldAABB(glm::vec3& outMin, glm::vec3& outMax) const {
     glm::vec3 mn(FLT_MAX), mx(-FLT_MAX);
     bool found = false;
     AccumulateAABB(this, mn, mx, found);
     if (found) { outMin = mn; outMax = mx; }
     return found;
 }
-GameObject* GameObject::Clone(GameObject* newParent) {
+
+GameObject* GameObject::Clone(GameObject* newParent) const {
     GameObject* parentToUse = (newParent != nullptr) ? newParent : this->parent;
     GameObject* clone = new GameObject(this->name + " (Copy)", parentToUse);
     clone->active = this->active;
 
-    ComponentTransform* srcTrans = GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
+    const ComponentTransform* srcTrans = GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
     if (srcTrans != nullptr) {
         ComponentTransform* dstTrans = clone->CreateComponent<ComponentTransform>(ComponentType::TRANSFORM);
         dstTrans->position = srcTrans->position + glm::vec3(1.0f, 0.0f, 1.0f);
@@ -102,7 +103,7 @@ GameObject* GameObject::Clone(GameObject* newParent) {
         dstTrans->eulerRotation = srcTrans->eulerRotation;
         dstTrans->scale = srcTrans->scale;
     }
-    ComponentMaterial* srcMat = GetComponent<ComponentMaterial>(ComponentType::MATERIAL);
+    const ComponentMaterial* srcMat = GetComponent<ComponentMaterial>(ComponentType::MATERIAL);
     if (srcMat != nullptr) {
         ComponentMaterial* dstMat = clone->CreateComponent<ComponentMaterial>(ComponentType::MATERIAL);
         dstMat->SetTexture(srcMat->GetTexture());
@@ -111,7 +112,7 @@ GameObject* GameObject::Clone(GameObject* newParent) {
             dstMat->colorTint[i] = srcMat->colorTint[i];
         }
     }
-    ComponentMesh* srcMesh = GetComponent<ComponentMesh>(ComponentType::MESH);
+    const ComponentMesh* srcMesh = GetComponent<ComponentMesh>(ComponentType::MESH);
     if (srcMesh != nullptr) {
         ComponentMesh* dstMesh = clone->CreateComponent<ComponentMesh>(ComponentType::MESH);
         dstMesh->SetResource(srcMesh->GetResource());   // misma malla en memoria, solo sube el contador
@@ -156,25 +157,4 @@ void GameObject::SetParent(GameObject* newParent) {
     if (transform != nullptr) {
         transform->SetGlobalMatrix(oldGlobalMatrix);
     }
-}
-
-bool GameObject::RayAABBIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDir, float& outDist) {
-    glm::vec3 minAABB, maxAABB;
-    if (!GetWorldAABB(minAABB, maxAABB)) return false;
-
-    glm::vec3 invDir = 1.0f / rayDir;
-    glm::vec3 t0 = (minAABB - rayOrigin) * invDir;
-    glm::vec3 t1 = (maxAABB - rayOrigin) * invDir;
-
-    glm::vec3 tmin = glm::min(t0, t1);
-    glm::vec3 tmax = glm::max(t0, t1);
-
-    float tmin_final = glm::max(glm::max(tmin.x, tmin.y), tmin.z);
-    float tmax_final = glm::min(glm::min(tmax.x, tmax.y), tmax.z);
-
-    if (tmax_final >= tmin_final && tmax_final >= 0.0f) {
-        outDist = tmin_final;
-        return true;
-    }
-    return false;
 }

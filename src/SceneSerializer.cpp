@@ -69,7 +69,7 @@ namespace {
         return c;
     }
 
-    void SerializeGameObject(GameObject* go, uint64_t parentUID, JsonValue& list) {
+    void SerializeGameObject(const GameObject* go, uint64_t parentUID, JsonValue& list) {
         JsonValue obj = JsonValue::Object();
         obj.Set("uid", JsonValue::UUID(go->uid));
         obj.Set("parent", JsonValue::UUID(parentUID));
@@ -168,7 +168,7 @@ namespace {
 
 namespace SceneSerializer {
 
-    std::string Serialize(GameObject* root) {
+    std::string Serialize(const GameObject* root) {
         JsonValue scene = JsonValue::Object();
         scene.Set("version", SCENE_VERSION);
 
@@ -221,7 +221,7 @@ namespace SceneSerializer {
         return root;
     }
 
-    bool SaveToFile(GameObject* root, const std::string& path) {
+    bool SaveToFile(const GameObject* root, const std::string& path) {
         const std::string json = Serialize(root);
         if (!SDL_SaveFile(path.c_str(), json.data(), json.size())) {
             LOG("Scene: could not save %s (%s)", path.c_str(), SDL_GetError());

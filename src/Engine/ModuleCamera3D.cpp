@@ -127,7 +127,7 @@ glm::mat4 ModuleCamera3D::GetProjectionMatrix() const {
     return glm::perspective(glm::radians(fov), aspectRatio, 0.1f, 10000.0f);
 }
 
-glm::vec3 ModuleCamera3D::ScreenToWorldRay(float mouseX, float mouseY, float screenWidth, float screenHeight) {
+glm::vec3 ModuleCamera3D::ScreenToWorldRay(float mouseX, float mouseY, float screenWidth, float screenHeight) const {
     float x = (2.0f * mouseX) / screenWidth - 1.0f;
     float y = 1.0f - (2.0f * mouseY) / screenHeight;
 

@@ -52,7 +52,6 @@ public:
     std::vector<Resource*> GetResources(ResourceType type) const;
 
     size_t Count(ResourceType type) const;
-    const std::unordered_map<uint64_t, std::unique_ptr<Resource>>& GetAll() const { return resources; }
 
     uint64_t GenerateUUID() const;
 

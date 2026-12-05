@@ -18,7 +18,7 @@ void ComponentMesh::SetResource(ResourceMesh* newResource) {
     resource = newResource;
 }
 
-void ComponentMesh::Draw(unsigned int shaderProgram, bool forceWireframe) {
+void ComponentMesh::Draw(unsigned int shaderProgram, bool forceWireframe) const {
     if (resource == nullptr || resource->vao == 0) return;
 
     resource->DrawMesh(showWireframe || forceWireframe);

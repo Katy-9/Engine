@@ -1,7 +1,7 @@
 #include "Log.h"
 #include <iostream>
 
-std::vector<std::string> g_EngineLog;
+std::deque<std::string> g_EngineLog;
 
 void Log_Engine(const char file[], int line, const char* format, ...)
 {
@@ -22,4 +22,5 @@ void Log_Engine(const char file[], int line, const char* format, ...)
         g_EngineLog.erase(g_EngineLog.begin(), g_EngineLog.begin() + 200);
     }
     g_EngineLog.push_back(message);
+    if (g_EngineLog.size() > 1000) g_EngineLog.pop_front();   // tope: si no, la cola crece sin límite
 }

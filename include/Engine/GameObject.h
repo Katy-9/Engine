@@ -7,15 +7,16 @@
 
 class GameObject {
 public:
-    GameObject(std::string name, GameObject* parent = nullptr);
+    GameObject(const std::string& name, GameObject* parent = nullptr);
     ~GameObject();
-    GameObject* Clone(GameObject* newParent = nullptr);
+    GameObject* Clone(GameObject* newParent = nullptr) const;
     void Update(float dt);
     void SetParent(GameObject* newParent);
-    bool GetWorldAABB(glm::vec3& outMin, glm::vec3& outMax);
+
+    // AABB en el mundo de este GameObject y todo su subárbol
+    bool GetWorldAABB(glm::vec3& outMin, glm::vec3& outMax) const;
     // AABB en el mundo de la malla de este GameObject (sin contar sus hijos). false si no tiene malla
-    bool GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax);
-    bool RayAABBIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDir, float& outDist);
+    bool GetMeshWorldAABB(glm::vec3& outMin, glm::vec3& outMax) const;
 
     GameObject* FindByUID(uint64_t id);
 
@@ -32,6 +33,14 @@ public:
             if (comp->GetType() == type) {
                 return static_cast<T*>(comp);
             }
+        }
+        return nullptr;
+    }
+
+    template<typename T>
+    const T* GetComponent(ComponentType type) const {
+        for (const Component* comp : components) {
+            if (comp->GetType() == type) return static_cast<const T*>(comp);
         }
         return nullptr;
     }

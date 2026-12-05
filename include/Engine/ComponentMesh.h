@@ -12,7 +12,7 @@ public:
     void SetResource(ResourceMesh* newResource);
     ResourceMesh* GetResource() const { return resource; }
 
-    void Draw(unsigned int shaderProgram, bool forceWireframe = false);
+    void Draw(unsigned int shaderProgram, bool forceWireframe = false) const;
 
 public:
     bool showWireframe = false;
