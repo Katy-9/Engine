@@ -1,4 +1,6 @@
 #include "Log.h"
+#include <cstdarg>
+#include <cstdio>
 #include <iostream>
 
 std::deque<std::string> g_EngineLog;
@@ -17,10 +19,6 @@ void Log_Engine(const char file[], int line, const char* format, ...)
 
     std::cout << message << "\n";
 
-    // Tope de líneas: si no, el vector crece sin límite
-    if (g_EngineLog.size() > 1000) {
-        g_EngineLog.erase(g_EngineLog.begin(), g_EngineLog.begin() + 200);
-    }
     g_EngineLog.push_back(message);
     if (g_EngineLog.size() > 1000) g_EngineLog.pop_front();   // tope: si no, la cola crece sin límite
 }

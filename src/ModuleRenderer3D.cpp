@@ -7,13 +7,10 @@
 #include "ComponentMesh.h"
 #include "ComponentTransform.h"
 #include "ComponentMaterial.h"
-#include "ResourceMesh.h"
-#include "Log.h"
 #include "ComponentCamera.h"
 #include "Octree.h"
-#include <unordered_set>
+#include "Log.h"
 
-#include <vector>
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -29,6 +26,8 @@ bool ModuleRenderer3D::Init() {
     if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) return false;
 
     glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE);
     glFrontFace(GL_CCW);
 
@@ -39,10 +38,10 @@ bool ModuleRenderer3D::Init() {
     for (int i = 0; i < CHECKERS_HEIGHT; i++) {
         for (int j = 0; j < CHECKERS_WIDTH; j++) {
             int c = ((((i & 0x8) == 0) ^ (((j & 0x8)) == 0))) * 255;
-            checkerImage[i][j][0] = (GLubyte)c; // R
-            checkerImage[i][j][1] = (GLubyte)c; // G
-            checkerImage[i][j][2] = (GLubyte)c; // B
-            checkerImage[i][j][3] = (GLubyte)255; // Alpha
+            checkerImage[i][j][0] = (GLubyte)c;
+            checkerImage[i][j][1] = (GLubyte)c;
+            checkerImage[i][j][2] = (GLubyte)c;
+            checkerImage[i][j][3] = (GLubyte)255;
         }
     }
 
@@ -50,7 +49,7 @@ bool ModuleRenderer3D::Init() {
     glBindTexture(GL_TEXTURE_2D, checkerTextureID);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST); // Nearest para que no se vea borroso
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CHECKERS_WIDTH, CHECKERS_HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, checkerImage);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -110,6 +109,7 @@ bool ModuleRenderer3D::Init() {
     CreateFramebuffer(App->window->width, App->window->height);
     return true;
 }
+
 void ModuleRenderer3D::CreateFramebuffer(int width, int height) {
     if (width <= 0 || height <= 0) return;
     renderWidth = width;
@@ -131,8 +131,12 @@ void ModuleRenderer3D::CreateFramebuffer(int width, int height) {
 
     glGenRenderbuffers(1, &sceneRBO);
     glBindRenderbuffer(GL_RENDERBUFFER, sceneRBO);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, renderWidth, renderHeight);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, sceneRBO);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, renderWidth, renderHeight);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sceneRBO);
+
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        LOG("ERROR: Scene framebuffer is incomplete!");
+    }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -144,8 +148,7 @@ void DrawGameObject(GameObject* go, unsigned int shader, bool wireframe, const s
     ComponentTransform* transform = go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
 
     if (mesh && transform) {
-        // Frustum culling: si la AABB de la malla queda fuera de algún plano, no se dibuja
-        if (visible != nullptr && visible->count(go) == 0) {   // el octree no lo ha marcado como visible
+        if (visible != nullptr && visible->count(go) == 0) {
             ++culled;
         }
         else {
@@ -160,10 +163,9 @@ void DrawGameObject(GameObject* go, unsigned int shader, bool wireframe, const s
                 glUniform4fv(tintLoc, 1, material->colorTint);
                 unsigned int hasTexLoc = glGetUniformLocation(shader, "hasTexture");
 
-                // Lógica para elegir qué textura usar
                 unsigned int textureToUse = material->GetTextureID();
                 if (material->useCheckerTexture) {
-                    textureToUse = checkerTextureID; // Usamos el ajedrez si el botón está pulsado
+                    textureToUse = checkerTextureID;
                 }
 
                 if (textureToUse != 0) {
@@ -220,7 +222,6 @@ static unsigned int CompileProgram(const char* vertexSrc, const char* fragmentSr
 }
 
 void ModuleRenderer3D::CreateDebugResources() {
-    // Shader de líneas: posición + color por vértice
     debugProgram = CompileProgram(
         "#version 330 core\n"
         "layout (location = 0) in vec3 aPos;\n"
@@ -233,7 +234,6 @@ void ModuleRenderer3D::CreateDebugResources() {
         "out vec4 FragColor;\n"
         "void main() { FragColor = vec4(vColor, 1.0); }\n");
 
-    // Grid en el plano XZ + 3 ejes (x y z r g b por vértice)
     std::vector<float> v;
     auto line = [&v](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
         v.insert(v.end(), { a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z, c.x, c.y, c.z });
@@ -241,7 +241,7 @@ void ModuleRenderer3D::CreateDebugResources() {
 
     const float half = 50.0f;
     for (int i = -(int)half; i <= (int)half; ++i) {
-        if (i == 0) continue;   // las líneas centrales las ocupan los ejes X y Z
+        if (i == 0) continue;
         line({ (float)i, 0.0f, -half }, { (float)i, 0.0f, half }, glm::vec3(0.35f));
         line({ -half, 0.0f, (float)i }, { half, 0.0f, (float)i }, glm::vec3(0.35f));
     }
@@ -263,17 +263,16 @@ void ModuleRenderer3D::CreateDebugResources() {
         glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
         };
     setup(gridVAO, gridVBO, v.data(), v.size() * sizeof(float), GL_STATIC_DRAW);
-    setup(aabbVAO, aabbVBO, nullptr, 24 * 6 * sizeof(float), GL_DYNAMIC_DRAW);   // buffer reutilizable para las cajas
+    setup(aabbVAO, aabbVBO, nullptr, 24 * 6 * sizeof(float), GL_DYNAMIC_DRAW);
     glBindVertexArray(0);
 }
 
-// Dibuja las 12 aristas de una caja a partir de sus 8 esquinas (el bit i&1 = x, i&2 = y, i&4 = z)
 void ModuleRenderer3D::DrawBox(const glm::vec3 corners[8], const glm::vec3& color) const {
     float v[24 * 6];
     int n = 0;
     for (int i = 0; i < 8; ++i) {
         for (int bit : { 1, 2, 4 }) {
-            if (i & bit) continue;   // cada arista = dos esquinas que difieren en un solo bit (12 aristas)
+            if (i & bit) continue;
             for (int k : { i, i | bit }) {
                 const glm::vec3& p = corners[k];
                 v[n++] = p.x; v[n++] = p.y; v[n++] = p.z;
@@ -296,7 +295,6 @@ void ModuleRenderer3D::DrawAABB(const glm::vec3& mn, const glm::vec3& mx, const 
     DrawBox(corners, color);
 }
 
-// El frustum es el cubo NDC (-1..1) llevado al mundo con la inversa de proyección * vista
 void ModuleRenderer3D::DrawFrustum(const glm::mat4& viewProj, const glm::vec3& color) const {
     const glm::mat4 inverse = glm::inverse(viewProj);
     glm::vec3 corners[8];
@@ -314,29 +312,17 @@ void ModuleRenderer3D::DrawCameraFrustums(GameObject* go) const {
     if (camera != nullptr && camera->IsActive() && camera->drawFrustum) {
         const glm::mat4 viewProj = camera->GetProjectionMatrix(App->camera->aspectRatio) * camera->GetViewMatrix();
         const bool isMain = (camera == App->scene->GetMainCamera());
-        DrawFrustum(viewProj, isMain ? glm::vec3(0.0f, 1.0f, 1.0f) : glm::vec3(0.5f));   // cian la principal, gris el resto
+        DrawFrustum(viewProj, isMain ? glm::vec3(0.0f, 1.0f, 1.0f) : glm::vec3(0.5f));
     }
     for (GameObject* child : go->children) DrawCameraFrustums(child);
-}
-
-void ModuleRenderer3D::DrawAABBs(GameObject* go) const {
-    if (!go->active) return;
-
-    glm::vec3 mn, mx;
-    if (go->GetMeshWorldAABB(mn, mx)) {
-        glm::vec3 color(0.6f);                                                                  // gris: dentro del frustum
-        if (hasCullFrustum && !cullFrustum.Intersects(mn, mx)) color = glm::vec3(1.0f, 0.2f, 0.2f);   // rojo: descartada por el culling
-        if (go == App->scene->selected) color = glm::vec3(1.0f, 1.0f, 0.0f);                    // amarillo: seleccionado
-        DrawAABB(mn, mx, color);
-    }
-    for (GameObject* child : go->children) DrawAABBs(child);
 }
 
 update_status ModuleRenderer3D::PreUpdate(float dt) {
     glBindFramebuffer(GL_FRAMEBUFFER, sceneFBO);
     glViewport(0, 0, renderWidth, renderHeight);
     glClearColor(0.15f, 0.15f, 0.15f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glDepthMask(GL_TRUE);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     return UPDATE_CONTINUE;
 }
 
@@ -345,69 +331,23 @@ void ModuleRenderer3D::SetVSync(bool enable) {
     if (!SDL_GL_SetSwapInterval(enable ? 1 : 0)) LOG("VSync not supported: %s", SDL_GetError());
 }
 
-static void DrawOutlineRecursive(GameObject* go, unsigned int shader, bool pass1_writeStencil, const float outlineColor[4]) {
-    if (!go->active) return;
-
-    ComponentMesh* mesh = go->GetComponent<ComponentMesh>(ComponentType::MESH);
-    ComponentTransform* transform = go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
-    const ResourceMesh* res = mesh ? mesh->GetResource() : nullptr;
-
-    if (res && transform && res->vao != 0) {
-        glm::mat4 globalMat = transform->GetGlobalMatrix();
-
-        if (!pass1_writeStencil) {
-            glm::vec3 localCenter = (res->aabbMin + res->aabbMax) * 0.5f;
-            globalMat = globalMat
-                * glm::translate(glm::mat4(1.0f), localCenter)
-                * glm::scale(glm::mat4(1.0f), glm::vec3(1.03f))
-                * glm::translate(glm::mat4(1.0f), -localCenter);
-        }
-
-        glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(globalMat));
-        glUniform1i(glGetUniformLocation(shader, "hasTexture"), 0);
-        glUniform4fv(glGetUniformLocation(shader, "colorTint"), 1, outlineColor);
-
-        glBindVertexArray(res->vao);
-        if (!res->indices.empty()) {
-            glDrawElements(GL_TRIANGLES, res->numIndices, GL_UNSIGNED_INT, 0);
-        }
-        else {
-            glDrawArrays(GL_TRIANGLES, 0, res->numVertices);
-        }
-
-        if (!pass1_writeStencil) {
-            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-            glLineWidth(4.0f);
-            if (!res->indices.empty()) {
-                glDrawElements(GL_TRIANGLES, res->numIndices, GL_UNSIGNED_INT, 0);
-            }
-            else {
-                glDrawArrays(GL_TRIANGLES, 0, res->numVertices);
-            }
-            glLineWidth(1.0f);
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-        }
-        glBindVertexArray(0);
-    }
-
-    for (GameObject* child : go->children) {
-        DrawOutlineRecursive(child, shader, pass1_writeStencil, outlineColor);
-    }
-}
-
 update_status ModuleRenderer3D::PostUpdate(float dt) {
+    glBindFramebuffer(GL_FRAMEBUFFER, sceneFBO);
+    glViewport(0, 0, renderWidth, renderHeight);
+
     const glm::mat4 view = App->camera->GetViewMatrix();
     const glm::mat4 projection = App->camera->GetProjectionMatrix();
 
-    if (depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    // --- 1. ESCENA NORMAL (el pass activa su propio depth test) ---
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
     if (cullFace) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
 
-    // --- 1. ESCENA NORMAL ---
     glUseProgram(defaultShaderProgram);
     glUniformMatrix4fv(glGetUniformLocation(defaultShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(glGetUniformLocation(defaultShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
 
-    // Frustum culling: con la cámara de juego si existe (o si no, con la del editor)
     // Frustum culling con octree: con la cámara de juego si existe (o si no, con la del editor)
     drawnObjects = 0;
     culledObjects = 0;
@@ -419,7 +359,6 @@ update_status ModuleRenderer3D::PostUpdate(float dt) {
             : projection * view;
         cullFrustum = Frustum::FromMatrix(cullViewProj);
 
-        // El octree descarta ramas enteras del espacio con un solo test
         const Octree& octree = App->scene->GetOctree();
         visibleList.clear();
         octree.CollectVisible(cullFrustum, visibleList);
@@ -436,46 +375,11 @@ update_status ModuleRenderer3D::PostUpdate(float dt) {
             hasCullFrustum ? &visibleObjects : nullptr, drawnObjects, culledObjects);
     }
 
-    // --- 2. CONTORNO DE SELECCIÓN TRANSLÚCIDO (STENCIL BUFFER + ALPHA BLEND) ---
-    if (showOutline && App->scene->selected != nullptr && App->scene->selected != App->scene->GetRoot()) {
-        glUseProgram(defaultShaderProgram);
-        glEnable(GL_STENCIL_TEST);
-        glClearStencil(0);
-        glClear(GL_STENCIL_BUFFER_BIT);
+    // --- 2. AYUDAS VISUALES: grid, ejes, frustums y octree (con depth test) ---
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
 
-        // Desactivamos Depth Test ANTES del Pase 1 para que la máscara recorte el interior y se vea la textura original
-        glDisable(GL_DEPTH_TEST);
-
-        // PASE 1: Marcar con un '1' en el Stencil todos los píxeles de la pieza original
-        glStencilFunc(GL_ALWAYS, 1, 0xFF);
-        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-        glStencilMask(0xFF);
-        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        glDepthMask(GL_FALSE);
-
-        const float outlineColor[4] = { 1.0f, 0.55f, 0.0f, 0.50f }; // Naranja translúcido (0.50 de Alpha)
-        DrawOutlineRecursive(App->scene->selected, defaultShaderProgram, true, outlineColor);
-
-        // PASE 2: Pintar el duplicado un 3% más grande con transparencia SOLO alrededor de la pieza
-        glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
-        glStencilMask(0x00);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-        DrawOutlineRecursive(App->scene->selected, defaultShaderProgram, false, outlineColor);
-
-        // Restaurar el estado de OpenGL
-        glDisable(GL_BLEND);
-        glStencilMask(0xFF);
-        glStencilFunc(GL_ALWAYS, 0, 0xFF);
-        glDisable(GL_STENCIL_TEST);
-        glDepthMask(GL_TRUE);
-        if (depthTest) glEnable(GL_DEPTH_TEST);
-    }
-
-    // --- 3. AYUDAS VISUALES: grid, ejes, cajas y rayo ---
     glUseProgram(debugProgram);
     glUniformMatrix4fv(glGetUniformLocation(debugProgram, "viewProj"), 1, GL_FALSE, glm::value_ptr(projection * view));
 
@@ -490,18 +394,59 @@ update_status ModuleRenderer3D::PostUpdate(float dt) {
         App->scene->GetOctree().CollectNodeBoxes(boxes);
         for (const Octree::Box& box : boxes) DrawAABB(box.min, box.max, glm::vec3(0.2f, 0.6f, 1.0f));
     }
+    auto DrawDebugLine = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& color) {
+        static unsigned int s_lineVAO = 0;
+        static unsigned int s_lineVBO = 0;
+        if (s_lineVAO == 0) {
+            glGenVertexArrays(1, &s_lineVAO);
+            glGenBuffers(1, &s_lineVBO);
+            glBindVertexArray(s_lineVAO);
+            glBindBuffer(GL_ARRAY_BUFFER, s_lineVBO);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+        }
 
-    if (showRay && hasLastRay) {
-        float rayVerts[2 * 6] = {
-            lastRayOrigin.x, lastRayOrigin.y, lastRayOrigin.z,  1.0f, 0.0f, 1.0f,
-            lastRayEnd.x,    lastRayEnd.y,    lastRayEnd.z,     0.0f, 1.0f, 1.0f
-        };
-        glBindVertexArray(aabbVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, aabbVBO);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(rayVerts), rayVerts);
+        const float verts[6] = { a.x, a.y, a.z, b.x, b.y, b.z };
+        glUniform3fv(glGetUniformLocation(debugProgram, "uColor"), 1, glm::value_ptr(color));
+        glBindVertexArray(s_lineVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, s_lineVBO);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
         glDrawArrays(GL_LINES, 0, 2);
+        };
+
+    if (showAABBs && App->scene != nullptr && App->scene->GetRoot() != nullptr) {
+        std::function<void(GameObject*)> drawMeshAABBs = [&](GameObject* go) {
+            if (!go || !go->active) return;
+            glm::vec3 bMin, bMax;
+            if (go->GetMeshWorldAABB(bMin, bMax)) {
+                bool isVisible = true;
+                if (frustumCulling) {
+                    isVisible = std::find(visibleObjects.begin(), visibleObjects.end(), go) != visibleObjects.end();
+                }
+                const glm::vec3 color = isVisible ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.2f, 0.2f);
+                DrawAABB(bMin, bMax, color);
+            }
+            for (GameObject* child : go->children) {
+                drawMeshAABBs(child);
+            }
+            };
+        drawMeshAABBs(App->scene->GetRoot());
     }
 
+    if (App->scene != nullptr && App->scene->selected != nullptr) {
+        glm::vec3 selMin, selMax;
+        if (App->scene->selected->GetWorldAABB(selMin, selMax)) {
+            glLineWidth(2.5f);
+            DrawAABB(selMin, selMax, glm::vec3(1.0f, 0.9f, 0.0f));
+            glLineWidth(1.0f);
+        }
+    }
+
+    if (showDebugRay && hasDebugRay) {
+        glLineWidth(2.0f);
+        DrawDebugLine(debugRayOrigin, debugRayEnd, glm::vec3(0.0f, 1.0f, 1.0f));
+        glLineWidth(1.0f);
+    }
     glBindVertexArray(0);
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -515,6 +460,7 @@ bool ModuleRenderer3D::CleanUp() {
     if (sceneFBO != 0) glDeleteFramebuffers(1, &sceneFBO);
     if (sceneTexture != 0) glDeleteTextures(1, &sceneTexture);
     if (sceneRBO != 0) glDeleteRenderbuffers(1, &sceneRBO);
+    if (checkerTextureID != 0) { glDeleteTextures(1, &checkerTextureID); checkerTextureID = 0; }
     glDeleteProgram(defaultShaderProgram);
     glDeleteProgram(debugProgram);
     glDeleteVertexArrays(1, &gridVAO);

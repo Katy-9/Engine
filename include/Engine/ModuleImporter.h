@@ -12,7 +12,7 @@ struct aiTexture;
 class ModuleImporter : public Module {
 public:
     ModuleImporter(Application* app);
-    virtual ~ModuleImporter();
+    ~ModuleImporter() override;
 
     bool Init() override;
     bool CleanUp() override;

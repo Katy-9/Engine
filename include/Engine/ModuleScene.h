@@ -15,7 +15,7 @@ enum class PlayState {
 class ModuleScene : public Module {
 public:
     ModuleScene(Application* app);
-    virtual ~ModuleScene();
+    ~ModuleScene() override;
 
     bool Init() override;
     update_status Update(float dt) override;
@@ -34,17 +34,17 @@ public:
     //Guardar / cargar escena (JSON) 
     bool SaveScene(const std::string& path);
     bool LoadScene(const std::string& path);
-    std::string GetDefaultScenePath() const;   
+    std::string GetDefaultScenePath() const;
 
     //Play / Pause / Stop
-    void Play();    
-    void Pause();   
-    void Stop();    
+    void Play();
+    void Pause();
+    void Stop();
     PlayState GetPlayState() const { return playState; }
     bool IsPlaying() const { return playState != PlayState::STOPPED; }
 
-    float GetGameTime() const { return gameTime; }  
-    float GetGameDt() const { return gameDt; }     
+    float GetGameTime() const { return gameTime; }
+    float GetGameDt() const { return gameDt; }
     float timeScale = 1.0f;
 
 private:
@@ -58,7 +58,7 @@ private:
     GameObject* root = nullptr;
 
     PlayState playState = PlayState::STOPPED;
-    std::string playSnapshot;   
+    std::string playSnapshot;
     float gameTime = 0.0f;
     float gameDt = 0.0f;
 };

@@ -11,7 +11,7 @@ class GameObject;
 class ModuleRenderer3D : public Module {
 public:
     ModuleRenderer3D(Application* app);
-    virtual ~ModuleRenderer3D();
+    ~ModuleRenderer3D() override;
 
     bool Init() override;
     update_status PreUpdate(float dt) override;
@@ -28,15 +28,13 @@ public:
 public:
     SDL_GLContext context = nullptr;
     unsigned int defaultShaderProgram = 0;
-
+    bool showAABBs = false;
+    bool showDebugRay = true;
     bool showGrid = true;
     bool showAxis = true;
-    bool showAABB = false;
     bool vsync = true;
     bool wireframe = false;
-    bool depthTest = true;
     bool cullFace = false;
-    bool showOutline = true;
     // Frustum culling
     bool frustumCulling = true;
     bool cullWithEditorCamera = false;   // false = con la cámara de juego (si no hay ninguna, con la del editor)
@@ -49,15 +47,19 @@ public:
     int octreeNodes = 0;
 
     void SetVSync(bool enable);
-    bool showRay = false;
-    bool hasLastRay = false;
-    glm::vec3 lastRayOrigin{ 0.0f };
-    glm::vec3 lastRayEnd{ 0.0f };
+    bool hasDebugRay = false;
+    glm::vec3 debugRayOrigin{ 0.0f };
+    glm::vec3 debugRayEnd{ 0.0f };
+
+    void SetDebugRay(const glm::vec3& origin, const glm::vec3& end) {
+        debugRayOrigin = origin;
+        debugRayEnd = end;
+        hasDebugRay = true;
+    }
 
 private:
     void CreateDebugResources();
     void DrawAABB(const glm::vec3& mn, const glm::vec3& mx, const glm::vec3& color) const;
-    void DrawAABBs(GameObject* go) const;
     void DrawBox(const glm::vec3 corners[8], const glm::vec3& color) const;
     void DrawFrustum(const glm::mat4& viewProj, const glm::vec3& color) const;
     void DrawCameraFrustums(GameObject* go) const;

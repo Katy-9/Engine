@@ -1,12 +1,11 @@
 #include "ModuleCamera3D.h"
 #include "Application.h"
 #include "ModuleInput.h"
-#include "ModuleWindow.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include <SDL3/SDL.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
-#include "Log.h"
 
 ModuleCamera3D::ModuleCamera3D(Application* app) : Module(app) {
     Position = glm::vec3(0.0f, 20.0f, 50.0f);

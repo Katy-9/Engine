@@ -5,7 +5,7 @@
 class ModuleWindow : public Module {
 public:
     ModuleWindow(Application* app);
-    virtual ~ModuleWindow();
+    ~ModuleWindow() override;
 
     bool Init() override;
     bool CleanUp() override;

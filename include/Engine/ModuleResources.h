@@ -13,7 +13,7 @@ class ResourceTexture;
 class ModuleResources : public Module {
 public:
     ModuleResources(Application* app);
-    virtual ~ModuleResources();
+    ~ModuleResources() override;
 
     bool Init() override;
     bool CleanUp() override;

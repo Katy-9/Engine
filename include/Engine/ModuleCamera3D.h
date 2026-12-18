@@ -1,14 +1,13 @@
 #pragma once
 #include "Module.h"
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 
 class ModuleCamera3D : public Module {
 public:
     void SetAspectRatio(float aspect) { aspectRatio = aspect; }
     float aspectRatio = 1.777f;
     ModuleCamera3D(Application* app);
-    virtual ~ModuleCamera3D();
+    ~ModuleCamera3D() override;
 
     bool Init() override;
     update_status Update(float dt) override;

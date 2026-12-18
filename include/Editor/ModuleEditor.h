@@ -7,7 +7,7 @@ class GameObject;
 class ModuleEditor : public Module {
 public:
     ModuleEditor(Application* app);
-    virtual ~ModuleEditor();
+    ~ModuleEditor() override;
 
     bool Init() override;
     update_status PreUpdate(float dt) override;

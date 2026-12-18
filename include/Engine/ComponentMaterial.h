@@ -6,7 +6,7 @@ class ResourceTexture;
 class ComponentMaterial : public Component {
 public:
     ComponentMaterial(GameObject* owner) : Component(owner, ComponentType::MATERIAL) {}
-    virtual ~ComponentMaterial();
+    ~ComponentMaterial() override;
 
     // Cambia la textura que usa este componente, ajustando los contadores de referencias
     void SetTexture(ResourceTexture* newTexture);

@@ -4,12 +4,10 @@
 #include "GameObject.h"
 #include "ComponentTransform.h"
 #include "ComponentMesh.h"
-#include "ComponentMaterial.h"
 #include "Log.h"
 #include "ModuleCamera3D.h"
 #include "ModuleEditor.h"
 #include "SceneSerializer.h"
-#include <string>
 #include <SDL3/SDL.h>
 #include "ComponentCamera.h"
 #include <glm/gtc/quaternion.hpp>
@@ -29,7 +27,7 @@ bool ModuleScene::Init() {
 
     GameObject* street = App->importer->LoadFBX(basePath + "Assets/Resources/Street environment_V01.fbx");
 
-    // Encuadramos toda la escena al arrancar; sin selección para que no salga un contorno gigante
+    // Encuadramos toda la escena al arrancar
     if (street != nullptr) {
         selected = street;
         App->camera->Focus();
@@ -146,7 +144,7 @@ void ModuleScene::Stop() {
 
 
 void ModuleScene::DestroyGameObject(GameObject* go) {
-    if (go == nullptr || go == root) return; 
+    if (go == nullptr || go == root) return;
     if (selected == go) {
         selected = nullptr;
     }

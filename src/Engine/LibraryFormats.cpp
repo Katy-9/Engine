@@ -115,7 +115,6 @@ bool ReadTextureFile(const std::string& path, TextureData& out) {
         out.wrap = wrap;
     }
     return true;
-    return true;
 }
 
 // ---------------- Modelo ----------------

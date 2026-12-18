@@ -6,7 +6,7 @@ class ResourceMesh;
 class ComponentMesh : public Component {
 public:
     ComponentMesh(GameObject* owner);
-    virtual ~ComponentMesh();
+    ~ComponentMesh() override;
 
     // Cambia la malla que usa este componente, ajustando los contadores de referencias
     void SetResource(ResourceMesh* newResource);

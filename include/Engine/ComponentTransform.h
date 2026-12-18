@@ -6,7 +6,7 @@
 class ComponentTransform : public Component {
 public:
     ComponentTransform(GameObject* owner);
-    virtual ~ComponentTransform();
+    ~ComponentTransform() override;
 
     void UpdateRotationFromEuler();
 

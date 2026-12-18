@@ -9,8 +9,7 @@ using SDLEventListener = std::function<void(const SDL_Event&)>;
 class ModuleInput : public Module {
 public:
     ModuleInput(Application* app);
-    virtual ~ModuleInput();
-
+    ~ModuleInput() override;
     bool Init() override;
     update_status PreUpdate(float dt) override;
     bool CleanUp() override;

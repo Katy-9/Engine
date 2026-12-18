@@ -14,8 +14,9 @@
 #include <assimp/version.h>
 #include <glm/glm.hpp>
 #include <cfloat>
+#include <cmath>
+#include <cstring>
 #include "ModuleCamera3D.h"
-#include "ModuleImporter.h"
 #include "ModuleResources.h"
 #include "ResourceMesh.h"
 #include "ResourceTexture.h"
@@ -61,6 +62,7 @@ struct UndoState {
 static std::vector<UndoState> g_UndoStack;
 static bool g_WasUsingGizmo = false;
 static bool g_MaximizeViewport = false;
+static bool g_PrevMaximizeViewport = false;
 
 static void PushUndo(GameObject* go) {
     if (!go) return;
@@ -74,17 +76,17 @@ struct TeamMember { const char* name; const char* github; };
 static const TeamMember TEAM[] = {
     { "Queralt Escutia", "Keral06" },
     { "Sofía Giner", "Katy-9" },
-    { "Joel Martínez", "Jowey7"}
+    { "Joel Martínez", "Jowey7" }
 };
 
-static void PlaceWindow(float x, float y, float w, float h) {
+static void PlaceWindow(float x, float y, float w, float h, ImGuiCond cond = ImGuiCond_FirstUseEver) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float top = ImGui::GetFrameHeight();
     const float areaW = vp->Size.x;
     const float areaH = vp->Size.y - top;
 
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + x * areaW, vp->Pos.y + top + y * areaH), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(w * areaW, h * areaH), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + x * areaW, vp->Pos.y + top + y * areaH), cond);
+    ImGui::SetNextWindowSize(ImVec2(w * areaW, h * areaH), cond);
 }
 
 // Para mostrar claves largas: solo el nombre del fichero (y lo que venga detrás, p. ej. "#12")
@@ -100,7 +102,8 @@ bool ModuleEditor::Init() {
     LOG("Initializing ImGui Editor");
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO(); (void)io;
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
     io.ConfigWindowsMoveFromTitleBarOnly = true;
@@ -109,7 +112,6 @@ bool ModuleEditor::Init() {
     ImGui_ImplSDL3_InitForOpenGL(App->window->window, App->renderer3D->context);
     ImGui_ImplOpenGL3_Init("#version 460");
 
-    io.IniFilename = nullptr;
     App->input->AddEventListener([](const SDL_Event& e) { ImGui_ImplSDL3_ProcessEvent(&e); });
 
     return true;
@@ -119,7 +121,7 @@ update_status ModuleEditor::PreUpdate(float dt) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-
+    ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
     ImGuizmo::BeginFrame();
 
     App->input->uiCapturesMouse = ImGui::GetIO().WantCaptureMouse;
@@ -129,7 +131,17 @@ update_status ModuleEditor::PreUpdate(float dt) {
 
 update_status ModuleEditor::Update(float dt) {
     update_status ret = DrawMainMenuBar();
-    DrawSceneWindow();
+
+    if (showSceneWindow) {
+        DrawSceneWindow();
+    }
+    else {
+        g_MaximizeViewport = false;
+        g_PrevMaximizeViewport = false;
+        g_WasUsingGizmo = false;
+        App->camera->isViewportHovered = false;
+        App->camera->isUsingGizmo = false;
+    }
 
     // Solo dibujamos los demás paneles si el Viewport NO está maximizado
     if (!g_MaximizeViewport) {
@@ -148,7 +160,7 @@ update_status ModuleEditor::Update(float dt) {
 
     if (!ImGui::GetIO().WantTextInput) {
         // ESPACIO: Maximizar / Restaurar el Scene Viewport
-        if (ImGui::IsKeyPressed(ImGuiKey_Space)) {
+        if (showSceneWindow && ImGui::IsKeyPressed(ImGuiKey_Space)) {
             g_MaximizeViewport = !g_MaximizeViewport;
         }
         // CTRL + S: guardar la escena (solo fuera de Play)
@@ -167,7 +179,6 @@ update_status ModuleEditor::Update(float dt) {
                 t->rotation = last.rot;
                 t->scale = last.scale;
                 App->scene->selected = last.go;
-                App->renderer3D->hasLastRay = false;
                 LOG("Undo applied to: %s", last.go->name.c_str());
             }
         }
@@ -179,7 +190,7 @@ update_status ModuleEditor::Update(float dt) {
             }
             if (ImGui::IsKeyPressed(ImGuiKey_Delete)) {
                 if (g_UndoStack.size() > 0) g_UndoStack.clear();
-                App->renderer3D->hasLastRay = false;
+                renamingObject = nullptr;
                 App->scene->DestroyGameObject(App->scene->selected);
             }
             if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D)) {
@@ -233,7 +244,7 @@ update_status ModuleEditor::DrawMainMenuBar() {
                 App->scene->selected = App->scene->CreateCamera(App->scene->GetRoot());
             }
 
-			ImGui::Separator();
+            ImGui::Separator();
 
             if (ImGui::BeginMenu("3D Object")) {
                 GameObject* root = App->scene->GetRoot();
@@ -277,7 +288,7 @@ update_status ModuleEditor::DrawMainMenuBar() {
 
 void ModuleEditor::DrawPlayControls() {
     const PlayState state = App->scene->GetPlayState();
-    const ImVec4 active(0.20f, 0.45f, 0.80f, 1.0f);   
+    const ImVec4 active(0.20f, 0.45f, 0.80f, 1.0f);
     const float buttonsWidth = 180.0f;
     const float centerX = (ImGui::GetWindowWidth() - buttonsWidth) * 0.5f;
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 20.0f, centerX));
@@ -309,24 +320,39 @@ void ModuleEditor::DrawPlayControls() {
 void ModuleEditor::OnSceneReplaced() {
     g_UndoStack.clear();
     renamingObject = nullptr;
-    App->renderer3D->hasLastRay = false;
 }
 
 void ModuleEditor::DrawSceneWindow() {
-    if (g_MaximizeViewport) PlaceWindow(0.00f, 0.00f, 1.00f, 1.00f);
-    else                    PlaceWindow(0.20f, 0.00f, 0.55f, 0.70f);
+    if (g_MaximizeViewport) {
+        PlaceWindow(0.00f, 0.00f, 1.00f, 1.00f, ImGuiCond_Always);
+    }
+    else if (g_PrevMaximizeViewport) {
+        PlaceWindow(0.20f, 0.00f, 0.55f, 0.70f, ImGuiCond_Always);
+    }
+    else {
+        PlaceWindow(0.20f, 0.00f, 0.55f, 0.70f, ImGuiCond_FirstUseEver);
+    }
+    g_PrevMaximizeViewport = g_MaximizeViewport;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Scene Viewport", &showSceneWindow);
 
     App->camera->isViewportHovered = ImGui::IsWindowHovered();
     ImVec2 viewportSize = ImGui::GetContentRegionAvail();
+    const int vpW = (int)viewportSize.x;
+    const int vpH = (int)viewportSize.y;
 
-    if (viewportSize.x > 0 && viewportSize.y > 0) {
-        if (viewportSize.x != App->renderer3D->renderWidth || viewportSize.y != App->renderer3D->renderHeight) {
-            App->renderer3D->CreateFramebuffer((int)viewportSize.x, (int)viewportSize.y);
-            App->camera->SetAspectRatio(viewportSize.x / viewportSize.y);
-        }
+    if (vpW <= 0 || vpH <= 0) {
+        g_WasUsingGizmo = false;
+        App->camera->isUsingGizmo = false;
+        ImGui::End();
+        ImGui::PopStyleVar();
+        return;
+    }
+
+    if (vpW != App->renderer3D->renderWidth || vpH != App->renderer3D->renderHeight) {
+        App->renderer3D->CreateFramebuffer(vpW, vpH);
+        App->camera->SetAspectRatio((float)vpW / (float)vpH);
     }
 
     ImVec2 windowPos = ImGui::GetCursorScreenPos();
@@ -340,12 +366,13 @@ void ModuleEditor::DrawSceneWindow() {
 
     glm::mat4 viewMat = App->camera->GetViewMatrix();
     glm::mat4 projMat = App->camera->GetProjectionMatrix();
+    bool isOverGizmo = false;
 
     if (App->scene->selected != nullptr) {
         ComponentTransform* transform = App->scene->selected->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
         if (transform != nullptr) {
 
-            if (!ImGui::GetIO().WantTextInput) {
+            if (!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
                 if (ImGui::IsKeyPressed(ImGuiKey_W)) mCurrentGizmoOperation = ImGuizmo::TRANSLATE;
                 if (ImGui::IsKeyPressed(ImGuiKey_E)) mCurrentGizmoOperation = ImGuizmo::ROTATE;
                 if (ImGui::IsKeyPressed(ImGuiKey_R)) mCurrentGizmoOperation = ImGuizmo::SCALE;
@@ -371,42 +398,62 @@ void ModuleEditor::DrawSceneWindow() {
                 transform->SetGlobalMatrix(globalMat);
             }
             g_WasUsingGizmo = ImGuizmo::IsUsing();
+            isOverGizmo = ImGuizmo::IsOver();
         }
+        else {
+            g_WasUsingGizmo = false;
+        }
+    }
+    else {
+        g_WasUsingGizmo = false;
     }
 
     // --- CUBO INTERACTIVO 3D ARRIBA A LA DERECHA (ViewManipulate) ---
     ImVec2 viewManipulatePos = ImVec2(windowPos.x + viewportSize.x - 110.0f, windowPos.y + 10.0f);
     glm::mat4 oldView = viewMat;
-    ImGuizmo::ViewManipulate(glm::value_ptr(viewMat), 10.0f, viewManipulatePos, ImVec2(100.0f, 100.0f), 0x10101010);
+    glm::mat4 cubeMatrix(1.0f);
+    ImGuizmo::ViewManipulate(glm::value_ptr(viewMat), glm::value_ptr(projMat),
+        mCurrentGizmoOperation, mCurrentGizmoMode, glm::value_ptr(cubeMatrix),
+        10.0f, viewManipulatePos, ImVec2(100.0f, 100.0f), 0x10101010);
     if (viewMat != oldView) {
         // Si el usuario ha girado el cubo de la esquina, actualizamos la cámara
         glm::mat4 invView = glm::inverse(viewMat);
         App->camera->Position = glm::vec3(invView[3]);
         glm::vec3 front = -glm::normalize(glm::vec3(invView[2]));
-        App->camera->pitch = glm::degrees(std::asin(glm::clamp(front.y, -1.0f, 1.0f)));
+        App->camera->pitch = glm::clamp(glm::degrees(std::asin(glm::clamp(front.y, -1.0f, 1.0f))), -89.0f, 89.0f);
         App->camera->yaw = glm::degrees(std::atan2(front.z, front.x));
     }
 
     // --- BARRA DE HERRAMIENTAS FLOTANTE ARRIBA A LA IZQUIERDA ---
     ImGui::SetCursorScreenPos(ImVec2(windowPos.x + 10.0f, windowPos.y + 10.0f));
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.15f, 0.15f, 0.85f));
-    if (ImGui::Button("Move (W)"))   mCurrentGizmoOperation = ImGuizmo::TRANSLATE; ImGui::SameLine();
-    if (ImGui::Button("Rotate (E)")) mCurrentGizmoOperation = ImGuizmo::ROTATE;    ImGui::SameLine();
-    if (ImGui::Button("Scale (R)"))  mCurrentGizmoOperation = ImGuizmo::SCALE;     ImGui::SameLine();
+    bool isToolbarHovered = false;
+    if (ImGui::Button("Move (W)"))   mCurrentGizmoOperation = ImGuizmo::TRANSLATE;
+    isToolbarHovered |= ImGui::IsItemHovered();
+    ImGui::SameLine();
+    if (ImGui::Button("Rotate (E)")) mCurrentGizmoOperation = ImGuizmo::ROTATE;
+    isToolbarHovered |= ImGui::IsItemHovered();
+    ImGui::SameLine();
+    if (ImGui::Button("Scale (R)"))  mCurrentGizmoOperation = ImGuizmo::SCALE;
+    isToolbarHovered |= ImGui::IsItemHovered();
+    ImGui::SameLine();
     if (ImGui::Button(mCurrentGizmoMode == ImGuizmo::LOCAL ? "Mode: Local" : "Mode: World")) {
         mCurrentGizmoMode = (mCurrentGizmoMode == ImGuizmo::LOCAL) ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
     }
+    isToolbarHovered |= ImGui::IsItemHovered();
     ImGui::SameLine();
     if (ImGui::Button(g_MaximizeViewport ? "Restore (Space)" : "Maximize (Space)")) {
         g_MaximizeViewport = !g_MaximizeViewport;
     }
+    isToolbarHovered |= ImGui::IsItemHovered() || ImGui::IsAnyItemActive();
     ImGui::PopStyleColor();
-    bool isToolbarHovered = ImGui::IsItemHovered() || ImGui::IsAnyItemActive();
 
-    App->camera->isUsingGizmo = ImGuizmo::IsUsing();
+    App->camera->isUsingGizmo = ImGuizmo::IsUsing() || ImGuizmo::IsUsingViewManipulate();
 
     // 2. MOUSE PICKING (Solo si no tocamos el Gizmo ni la barra de botones)
-    if (ImGui::IsWindowHovered() && !isToolbarHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing()) {
+    if (ImGui::IsWindowHovered() && !isToolbarHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)
+        && !isOverGizmo && !ImGuizmo::IsUsing()
+        && !ImGuizmo::IsViewManipulateHovered() && !ImGuizmo::IsUsingViewManipulate()) {
 
         ImVec2 mousePos = ImGui::GetMousePos();
         float mouseX = mousePos.x - windowPos.x;
@@ -417,18 +464,13 @@ void ModuleEditor::DrawSceneWindow() {
             glm::vec3 rayDir = App->camera->ScreenToWorldRay(mouseX, mouseY, viewportSize.x, viewportSize.y);
             glm::vec3 rayOrigin = App->camera->Position;
 
-            // Guardamos el rayo para dibujarlo en 3D (Debug Raycast)
-            App->renderer3D->lastRayOrigin = rayOrigin;
-            App->renderer3D->lastRayEnd = rayOrigin + rayDir * 500.0f;
-            App->renderer3D->hasLastRay = true;
-
             // El octree descarta ramas enteras del espacio y devuelve la caja más cercana que corta el rayo
             float closestDist = 0.0f;
             GameObject* closestObj = App->scene->GetOctree().RayCast(rayOrigin, rayDir, closestDist);
-
+            const float drawDist = (closestObj != nullptr) ? closestDist : 150.0f;
+            App->renderer3D->SetDebugRay(rayOrigin, rayOrigin + rayDir * drawDist);
             App->scene->selected = closestObj;
             if (closestObj) {
-                App->renderer3D->showAABB = true;
                 LOG("Picked GameObject: %s", closestObj->name.c_str());
             }
         }
@@ -507,6 +549,8 @@ void ModuleEditor::DrawHierarchy() {
     }
 
     if (objectToDelete != nullptr) {
+        g_UndoStack.clear();
+        renamingObject = nullptr;
         App->scene->DestroyGameObject(objectToDelete);
         objectToDelete = nullptr;
     }
@@ -808,7 +852,7 @@ void ModuleEditor::DrawInspector() {
                 ImGui::Checkbox("Use Checker Texture", &material->useCheckerTexture);
             }
         }
-                ComponentCamera* camera = selectedGameObject->GetComponent<ComponentCamera>(ComponentType::CAMERA);
+        ComponentCamera* camera = selectedGameObject->GetComponent<ComponentCamera>(ComponentType::CAMERA);
         if (camera != nullptr) {
             if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
                 ImGui::SliderFloat("Field of View", &camera->fov, 10.0f, 150.0f, "%.1f deg");
@@ -886,21 +930,19 @@ void ModuleEditor::DrawConfiguration() {
         if (ImGui::Checkbox("VSync", &App->renderer3D->vsync)) {
             App->renderer3D->SetVSync(App->renderer3D->vsync);
         }
-        ImGui::Checkbox("Depth test", &App->renderer3D->depthTest);
         ImGui::Checkbox("Cull face", &App->renderer3D->cullFace);
         ImGui::Checkbox("Wireframe (all objects)", &App->renderer3D->wireframe);
         ImGui::Separator();
         ImGui::Checkbox("Grid", &App->renderer3D->showGrid);
         ImGui::Checkbox("Axis", &App->renderer3D->showAxis);
-        ImGui::Checkbox("Bounding boxes (AABB)", &App->renderer3D->showAABB);
-        ImGui::Checkbox("Mouse Picking Ray", &App->renderer3D->showRay);
-        ImGui::Checkbox("Selection Outline (Stencil)", &App->renderer3D->showOutline);
         ImGui::Separator();
         ImGui::Checkbox("Frustum culling", &App->renderer3D->frustumCulling);
         ImGui::Checkbox("Cull with editor camera", &App->renderer3D->cullWithEditorCamera);
         ImGui::Checkbox("Show camera frustums", &App->renderer3D->showFrustums);
         ImGui::Text("Objects drawn: %d | culled: %d", App->renderer3D->drawnObjects, App->renderer3D->culledObjects);
         ImGui::Checkbox("Show octree", &App->renderer3D->showOctree);
+        ImGui::Checkbox("Show mesh AABBs", &App->renderer3D->showAABBs);
+        ImGui::Checkbox("Show debug raycast", &App->renderer3D->showDebugRay);
         if (App->renderer3D->frustumCulling) {
             ImGui::Text("Octree: %d nodes, %d objects", App->renderer3D->octreeNodes, App->renderer3D->octreeObjects);
             ImGui::Text("Frustum tests: %d (%d without octree)", App->renderer3D->octreeTests, App->renderer3D->octreeObjects);
@@ -929,4 +971,4 @@ void ModuleEditor::DrawConfiguration() {
     }
 
     ImGui::End();
-}
+}   

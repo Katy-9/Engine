@@ -7,7 +7,6 @@
 #include "ModuleCamera3D.h"
 #include "ModuleImporter.h"
 #include "ModuleResources.h"
-#include "Log.h"
 #include <SDL3/SDL.h>
 
 Application::Application() {

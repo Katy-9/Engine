@@ -4,8 +4,6 @@
 #include "ModuleImporter.h"
 #include "ModuleScene.h"
 #include "ResourceTexture.h"
-#include "GameObject.h"
-#include "Log.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -65,7 +63,6 @@ void AssetsPanel::Draw(bool* open) {
 
     ImGui::Begin("Assets", open);
 
-    // La carpeta cambia por fuera (ficheros arrastrados, borrados...): la releemos cada segundo
     if (ImGui::GetTime() - lastRefresh > 1.0) Refresh();
 
     DrawBreadcrumb();
@@ -94,7 +91,7 @@ void AssetsPanel::Refresh() {
     if (!selected.empty() && !fs::exists(selected, ec)) selected.clear();
 
     for (const fs::directory_entry& e : fs::directory_iterator(currentDir, ec)) {
-        if (e.path().extension() == ".meta") continue;   // los .meta son internos del motor
+        if (e.path().extension() == ".meta") continue;
 
         Entry entry;
         entry.path = e.path();
@@ -107,7 +104,7 @@ void AssetsPanel::Refresh() {
     }
 
     std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
-        if (a.isDirectory != b.isDirectory) return a.isDirectory;   // carpetas primero
+        if (a.isDirectory != b.isDirectory) return a.isDirectory;
         return ToLower(a.path.filename().string()) < ToLower(b.path.filename().string());
         });
 }
@@ -125,7 +122,6 @@ void AssetsPanel::DrawBreadcrumb() {
     }
     ImGui::EndDisabled();
 
-    // Ruta relativa a Assets, p. ej. "Assets/Resources"
     const fs::path rel = fs::relative(currentDir, root, ec);
     std::string label = "Assets";
     if (!ec && rel != ".") label += "/" + rel.generic_string();
@@ -139,7 +135,7 @@ void AssetsPanel::DrawBreadcrumb() {
 void AssetsPanel::DrawFileList() {
     if (entries.empty()) ImGui::TextDisabled("(empty folder)");
 
-    fs::path goTo;   // no cambiamos de carpeta dentro del bucle: Refresh() modifica 'entries'
+    fs::path goTo;
 
     for (const Entry& entry : entries) {
         const AssetKind kind = KindOf(entry.path, entry.isDirectory);
@@ -166,7 +162,6 @@ void AssetsPanel::DrawFileList() {
             }
         }
 
-        // Una textura se puede arrastrar al Inspector (comparte el formato de la ventana Resources)
         if (kind == AssetKind::Texture && ImGui::BeginDragDropSource()) {
             MetaFile meta(entry.path.string() + ".meta");
             const uint64_t guid = meta.GetUUID("guid");
@@ -207,7 +202,7 @@ void AssetsPanel::LoadOptionsFor(const fs::path& asset) {
     const AssetKind kind = KindOf(asset, false);
     if (kind == AssetKind::Texture) {
         textureOptions = ReadTextureOptions(meta);
-        if (selectedGuid != 0) App->resources->LoadTexture(selectedGuid);   // para la vista previa
+        if (selectedGuid != 0) App->resources->LoadTexture(selectedGuid);
     }
     else if (kind == AssetKind::Model) {
         modelOptions = ReadModelOptions(meta);
@@ -240,14 +235,15 @@ void AssetsPanel::DrawDetails() {
     else ImGui::TextDisabled("Not imported yet");
 
     if (kind == AssetKind::Texture) {
-        // Vista previa y uso
         const Resource* resource = App->resources->Find(selectedGuid);
         if (resource != nullptr && resource->GetType() == ResourceType::TEXTURE) {
             const ResourceTexture* texture = static_cast<const ResourceTexture*>(resource);
             ImGui::Text("Size: %dx%d", texture->width, texture->height);
             ImGui::Text("GameObjects using it: %u", texture->GetReferenceCount());
-            const float side = std::min(140.0f, ImGui::GetContentRegionAvail().x);
-            ImGui::Image((ImTextureID)(intptr_t)texture->id, ImVec2(side, side * texture->height / texture->width), ImVec2(0, 1), ImVec2(1, 0));
+            if (texture->width > 0 && texture->height > 0) {
+                const float side = std::min(140.0f, ImGui::GetContentRegionAvail().x);
+                ImGui::Image((ImTextureID)(intptr_t)texture->id, ImVec2(side, side * texture->height / texture->width), ImVec2(0, 1), ImVec2(1, 0));
+            }
         }
 
         ImGui::Separator();
