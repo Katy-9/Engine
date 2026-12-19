@@ -28,6 +28,7 @@ private:
     void DrawConfiguration();
     void DrawInspector();
     void DrawSceneWindow();
+    void DrawStatsWindow();
     void DrawResourcesWindow();
 
 private:
@@ -40,4 +41,5 @@ private:
     bool showResourcesWindow = false;
     AssetsPanel assetsPanel;
     bool showAssetsWindow = true;
+    bool showStatsWindow = true;
 };

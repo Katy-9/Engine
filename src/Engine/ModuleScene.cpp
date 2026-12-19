@@ -261,3 +261,41 @@ Octree& ModuleScene::GetOctree() {
     RefreshOctree();   // siempre al día, aunque la escena haya cambiado este mismo frame
     return octree;
 }
+void ModuleScene::PushUndoSnapshot() {
+    if (IsPlaying() || root == nullptr) return;
+    undoStack.push_back(SceneSerializer::Serialize(root));
+    if (undoStack.size() > kMaxUndoSteps) undoStack.erase(undoStack.begin());
+    redoStack.clear();
+}
+
+void ModuleScene::Undo() {
+    if (undoStack.empty() || IsPlaying()) return;
+
+    const uint64_t selectedUID = selected ? selected->uid : 0;
+    redoStack.push_back(SceneSerializer::Serialize(root));
+    if (redoStack.size() > kMaxUndoSteps) redoStack.erase(redoStack.begin());
+
+    std::string snapshot = undoStack.back();
+    undoStack.pop_back();
+
+    if (ReplaceScene(SceneSerializer::Deserialize(snapshot))) {
+        if (selectedUID != 0) selected = root->FindByUID(selectedUID);
+        LOG("Undo applied");
+    }
+}
+
+void ModuleScene::Redo() {
+    if (redoStack.empty() || IsPlaying()) return;
+
+    const uint64_t selectedUID = selected ? selected->uid : 0;
+    undoStack.push_back(SceneSerializer::Serialize(root));
+    if (undoStack.size() > kMaxUndoSteps) undoStack.erase(undoStack.begin());
+
+    std::string snapshot = redoStack.back();
+    redoStack.pop_back();
+
+    if (ReplaceScene(SceneSerializer::Deserialize(snapshot))) {
+        if (selectedUID != 0) selected = root->FindByUID(selectedUID);
+        LOG("Redo applied");
+    }
+}

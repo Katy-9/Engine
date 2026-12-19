@@ -51,26 +51,24 @@ static const char* ENGINE_VERSION = "0.1";
 static ImGuizmo::OPERATION mCurrentGizmoOperation = ImGuizmo::TRANSLATE;
 static ImGuizmo::MODE mCurrentGizmoMode = ImGuizmo::LOCAL;
 
-// --- HISTORIAL DE UNDO (CTRL + Z) ---
-struct UndoState {
-    GameObject* go;
-    glm::vec3 pos;
-    glm::vec3 euler;
-    glm::quat rot;
-    glm::vec3 scale;
-};
-static std::vector<UndoState> g_UndoStack;
+
 static bool g_WasUsingGizmo = false;
 static bool g_MaximizeViewport = false;
 static bool g_PrevMaximizeViewport = false;
 
-static void PushUndo(GameObject* go) {
-    if (!go) return;
-    ComponentTransform* t = go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
-    if (!t) return;
-    if (g_UndoStack.size() > 50) g_UndoStack.erase(g_UndoStack.begin());
-    g_UndoStack.push_back({ go, t->position, t->eulerRotation, t->rotation, t->scale });
+// --- MULTISELECCIÓN (Ctrl+Click) ---
+static std::vector<GameObject*> g_MultiSelection;
+
+static bool IsMultiSelected(GameObject* go) {
+    return std::find(g_MultiSelection.begin(), g_MultiSelection.end(), go) != g_MultiSelection.end();
 }
+static void ToggleMultiSelection(GameObject* go) {
+    if (go == nullptr) return;
+    auto it = std::find(g_MultiSelection.begin(), g_MultiSelection.end(), go);
+    if (it != g_MultiSelection.end()) g_MultiSelection.erase(it);
+    else g_MultiSelection.push_back(go);
+}
+static void ClearMultiSelection() { g_MultiSelection.clear(); }
 
 struct TeamMember { const char* name; const char* github; };
 static const TeamMember TEAM[] = {
@@ -154,6 +152,7 @@ update_status ModuleEditor::Update(float dt) {
             assetsPanel.Draw(&showAssetsWindow);
         }
     }
+    if (showStatsWindow) DrawStatsWindow();
     if (showAboutWindow) DrawAboutWindow();
 
     if (showResourcesWindow) DrawResourcesWindow();
@@ -168,19 +167,16 @@ update_status ModuleEditor::Update(float dt) {
             App->scene->SaveScene(App->scene->GetDefaultScenePath());
         }
 
-        // CTRL + Z (Deshacer última transformación y limpiar línea de debug)
-        if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z) && !g_UndoStack.empty()) {
-            UndoState last = g_UndoStack.back();
-            g_UndoStack.pop_back();
-            ComponentTransform* t = last.go->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
-            if (t) {
-                t->position = last.pos;
-                t->eulerRotation = last.euler;
-                t->rotation = last.rot;
-                t->scale = last.scale;
-                App->scene->selected = last.go;
-                LOG("Undo applied to: %s", last.go->name.c_str());
-            }
+        // CTRL + Z deshacer 
+        // CTRL + Y (o CTRL + SHIFT + Z) rehacer
+        if (ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) {
+            App->scene->Undo();
+            ClearMultiSelection();
+        }
+        if (ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) ||
+            (ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) {
+            App->scene->Redo();
+            ClearMultiSelection();
         }
 
         if (App->scene->selected != nullptr) {
@@ -189,13 +185,19 @@ update_status ModuleEditor::Update(float dt) {
                 snprintf(renameBuffer, sizeof(renameBuffer), "%s", renamingObject->name.c_str());
             }
             if (ImGui::IsKeyPressed(ImGuiKey_Delete)) {
-                if (g_UndoStack.size() > 0) g_UndoStack.clear();
+                App->scene->PushUndoSnapshot();
                 renamingObject = nullptr;
+                for (GameObject* extra : g_MultiSelection) App->scene->DestroyGameObject(extra);
                 App->scene->DestroyGameObject(App->scene->selected);
+                ClearMultiSelection();
             }
             if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D)) {
+                App->scene->PushUndoSnapshot();
+                std::vector<GameObject*> newMulti;
+                for (GameObject* extra : g_MultiSelection) newMulti.push_back(extra->Clone());
                 GameObject* clonedObj = App->scene->selected->Clone();
                 App->scene->selected = clonedObj;
+                g_MultiSelection = newMulti;
                 LOG("GameObject duplicated: %s", clonedObj->name.c_str());
             }
         }
@@ -235,12 +237,14 @@ update_status ModuleEditor::DrawMainMenuBar() {
 
         if (ImGui::BeginMenu("GameObject")) {
             if (ImGui::MenuItem("Create Empty")) {
+                App->scene->PushUndoSnapshot();
                 GameObject* empty = new GameObject("Empty GameObject", App->scene->GetRoot());
                 empty->CreateComponent<ComponentTransform>(ComponentType::TRANSFORM);
                 App->scene->selected = empty;
             }
 
             if (ImGui::MenuItem("Camera")) {
+                App->scene->PushUndoSnapshot();
                 App->scene->selected = App->scene->CreateCamera(App->scene->GetRoot());
             }
 
@@ -248,13 +252,13 @@ update_status ModuleEditor::DrawMainMenuBar() {
 
             if (ImGui::BeginMenu("3D Object")) {
                 GameObject* root = App->scene->GetRoot();
-                if (ImGui::MenuItem("Cube"))     App->scene->selected = PrimitiveGenerator::CreateCube(root);
-                if (ImGui::MenuItem("Sphere"))   App->scene->selected = PrimitiveGenerator::CreateSphere(20, 20, root);
-                if (ImGui::MenuItem("Plane"))    App->scene->selected = PrimitiveGenerator::CreatePlane(root);
-                if (ImGui::MenuItem("Cone"))     App->scene->selected = PrimitiveGenerator::CreateCone(20, root);
+                if (ImGui::MenuItem("Cube")) { App->scene->PushUndoSnapshot(); App->scene->selected = PrimitiveGenerator::CreateCube(root); }
+                if (ImGui::MenuItem("Sphere")) { App->scene->PushUndoSnapshot(); App->scene->selected = PrimitiveGenerator::CreateSphere(20, 20, root); }
+                if (ImGui::MenuItem("Plane")) { App->scene->PushUndoSnapshot(); App->scene->selected = PrimitiveGenerator::CreatePlane(root); }
+                if (ImGui::MenuItem("Cone")) { App->scene->PushUndoSnapshot(); App->scene->selected = PrimitiveGenerator::CreateCone(20, root); }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Pyramid"))  App->scene->selected = PrimitiveGenerator::CreatePyramid(root);
-                if (ImGui::MenuItem("Cylinder")) App->scene->selected = PrimitiveGenerator::CreateCylinder(20, root);
+                if (ImGui::MenuItem("Pyramid")) { App->scene->PushUndoSnapshot(); App->scene->selected = PrimitiveGenerator::CreatePyramid(root); }
+                if (ImGui::MenuItem("Cylinder")) { App->scene->PushUndoSnapshot(); App->scene->selected = PrimitiveGenerator::CreateCylinder(20, root); }
                 ImGui::EndMenu();
             }
             ImGui::EndMenu();
@@ -269,6 +273,7 @@ update_status ModuleEditor::DrawMainMenuBar() {
             ImGui::MenuItem("About", nullptr, &showAboutWindow);
             ImGui::MenuItem("Resources", nullptr, &showResourcesWindow);
             ImGui::MenuItem("Assets", nullptr, &showAssetsWindow);
+            ImGui::MenuItem("Stats", nullptr, &showStatsWindow);
             ImGui::EndMenu();
         }
 
@@ -318,7 +323,7 @@ void ModuleEditor::DrawPlayControls() {
 }
 
 void ModuleEditor::OnSceneReplaced() {
-    g_UndoStack.clear();
+    ClearMultiSelection();
     renamingObject = nullptr;
 }
 
@@ -379,7 +384,7 @@ void ModuleEditor::DrawSceneWindow() {
             }
 
             glm::mat4 globalMat = transform->GetGlobalMatrix();
-
+            glm::mat4 globalMat_before = globalMat;
             // Si mantienes pulsado CTRL, hace "Snap" (va a saltos exactos de 1 unidad o 15 grados)
             bool useSnap = ImGui::GetIO().KeyCtrl;
             float snapValues[3] = { 1.0f, 1.0f, 1.0f };
@@ -393,9 +398,19 @@ void ModuleEditor::DrawSceneWindow() {
             if (ImGuizmo::IsUsing()) {
                 // Justo en el primer frame en que agarramos la flecha del Gizmo, guardamos foto para Ctrl+Z
                 if (!g_WasUsingGizmo) {
-                    PushUndo(App->scene->selected);
+                    App->scene->PushUndoSnapshot();
                 }
+                glm::vec3 beforePos = glm::vec3(globalMat_before[3]);
                 transform->SetGlobalMatrix(globalMat);
+
+                if (mCurrentGizmoOperation == ImGuizmo::TRANSLATE && !g_MultiSelection.empty()) {
+                    glm::vec3 delta = glm::vec3(globalMat[3]) - beforePos;
+                    for (GameObject* extra : g_MultiSelection) {
+                        if (extra == App->scene->selected) continue;
+                        ComponentTransform* et = extra->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
+                        if (et) et->position += delta;
+                    }
+                }
             }
             g_WasUsingGizmo = ImGuizmo::IsUsing();
             isOverGizmo = ImGuizmo::IsOver();
@@ -469,7 +484,26 @@ void ModuleEditor::DrawSceneWindow() {
             GameObject* closestObj = App->scene->GetOctree().RayCast(rayOrigin, rayDir, closestDist);
             const float drawDist = (closestObj != nullptr) ? closestDist : 150.0f;
             App->renderer3D->SetDebugRay(rayOrigin, rayOrigin + rayDir * drawDist);
-            App->scene->selected = closestObj;
+
+            if (ImGui::GetIO().KeyCtrl) {
+                if (closestObj != nullptr) {
+                    if (App->scene->selected == nullptr) {
+                        App->scene->selected = closestObj;
+                    }
+                    else if (App->scene->selected == closestObj) {
+                        App->scene->selected = g_MultiSelection.empty() ? nullptr : g_MultiSelection.front();
+                        if (!g_MultiSelection.empty()) g_MultiSelection.erase(g_MultiSelection.begin());
+                    }
+                    else {
+                        ToggleMultiSelection(closestObj);
+                    }
+                }
+            }
+            else {
+                ClearMultiSelection();
+                App->scene->selected = closestObj;
+            }
+
             if (closestObj) {
                 LOG("Picked GameObject: %s", closestObj->name.c_str());
             }
@@ -534,6 +568,7 @@ void ModuleEditor::DrawHierarchy() {
     ImGui::End();
 
     if (objectToAddChild != nullptr) {
+        App->scene->PushUndoSnapshot();
         GameObject* child = new GameObject("Empty Child", objectToAddChild);
         child->CreateComponent<ComponentTransform>(ComponentType::TRANSFORM);
         App->scene->selected = child;
@@ -542,6 +577,7 @@ void ModuleEditor::DrawHierarchy() {
     }
 
     if (objectToDuplicate != nullptr) {
+        App->scene->PushUndoSnapshot();
         GameObject* clonedObj = objectToDuplicate->Clone();
         App->scene->selected = clonedObj;
         LOG("GameObject duplicated: %s", clonedObj->name.c_str());
@@ -549,7 +585,7 @@ void ModuleEditor::DrawHierarchy() {
     }
 
     if (objectToDelete != nullptr) {
-        g_UndoStack.clear();
+        App->scene->PushUndoSnapshot();
         renamingObject = nullptr;
         App->scene->DestroyGameObject(objectToDelete);
         objectToDelete = nullptr;
@@ -583,7 +619,22 @@ void ModuleEditor::DrawHierarchyNode(GameObject* go) {
         snprintf(renameBuffer, sizeof(renameBuffer), "%s", go->name.c_str());
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
-        App->scene->selected = go;
+        if (ImGui::GetIO().KeyCtrl) {
+            if (App->scene->selected == nullptr) {
+                App->scene->selected = go;
+            }
+            else if (App->scene->selected == go) {
+                App->scene->selected = g_MultiSelection.empty() ? nullptr : g_MultiSelection.front();
+                if (!g_MultiSelection.empty()) g_MultiSelection.erase(g_MultiSelection.begin());
+            }
+            else {
+                ToggleMultiSelection(go);
+            }
+        }
+        else {
+            ClearMultiSelection();
+            App->scene->selected = go;
+        }
     }
 
     if (ImGui::BeginDragDropSource()) {
@@ -595,8 +646,9 @@ void ModuleEditor::DrawHierarchyNode(GameObject* go) {
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("GAMEOBJECT_NODE")) {
             GameObject* draggedObj = *(GameObject**)payload->Data;
-            if (draggedObj != nullptr && draggedObj != go) {
-                draggedObj->SetParent(go);
+            if (draggedObj != nullptr && App->scene != nullptr) {
+                App->scene->PushUndoSnapshot();
+                draggedObj->SetParent(App->scene->GetRoot());
             }
         }
         ImGui::EndDragDropTarget();
@@ -744,8 +796,6 @@ void ModuleEditor::DrawInspector() {
         ComponentTransform* transform = selectedGameObject->GetComponent<ComponentTransform>(ComponentType::TRANSFORM);
         if (transform != nullptr) {
             if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
-                // Guardamos la foto de cómo estaba ANTES de que los sliders lo modifiquen
-                UndoState beforeEdit = { selectedGameObject, transform->position, transform->eulerRotation, transform->rotation, transform->scale };
                 bool startedEditing = false;
 
                 ImGui::DragFloat3("Position", &transform->position[0], 0.1f);
@@ -761,8 +811,7 @@ void ModuleEditor::DrawInspector() {
 
                 // Si hemos empezado a arrastrar o escribir en CUALQUIERA de los 3, guardamos para Ctrl+Z
                 if (startedEditing) {
-                    if (g_UndoStack.size() > 50) g_UndoStack.erase(g_UndoStack.begin());
-                    g_UndoStack.push_back(beforeEdit);
+                    App->scene->PushUndoSnapshot();
                 }
             }
         }
@@ -972,3 +1021,45 @@ void ModuleEditor::DrawConfiguration() {
 
     ImGui::End();
 }   
+static int CountGameObjects(GameObject* go) {
+    if (go == nullptr) return 0;
+    int count = 1;
+    for (GameObject* child : go->children) count += CountGameObjects(child);
+    return count;
+}
+
+void ModuleEditor::DrawStatsWindow() {
+    ImGui::Begin("Stats", &showStatsWindow);
+
+    const int total = CountGameObjects(App->scene->GetRoot());
+    ImGui::Text("GameObjects en la escena: %d", total);
+    ImGui::Separator();
+
+    ImGui::Text("Frustum Culling");
+    ImGui::BulletText("Dibujados: %d", App->renderer3D->drawnObjects);
+    ImGui::BulletText("Descartados: %d", App->renderer3D->culledObjects);
+
+    const int culledTotal = App->renderer3D->drawnObjects + App->renderer3D->culledObjects;
+    const float ratio = (culledTotal > 0)
+        ? (float)App->renderer3D->drawnObjects / (float)culledTotal
+        : 1.0f;
+    char overlay[32];
+    snprintf(overlay, sizeof(overlay), "%d / %d visibles", App->renderer3D->drawnObjects, culledTotal);
+    ImGui::ProgressBar(ratio, ImVec2(-1, 0), overlay);
+
+    ImGui::Separator();
+    ImGui::Text("Octree");
+    ImGui::BulletText("Nodos: %d", App->renderer3D->octreeNodes);
+    ImGui::BulletText("Objetos indexados: %d", App->renderer3D->octreeObjects);
+    ImGui::BulletText("Tests de caja (ultimo frame): %d", App->renderer3D->octreeTests);
+
+    ImGui::Separator();
+    ImGui::Text("Undo / Redo: %s / %s",
+        App->scene->CanUndo() ? "disponible" : "vacio",
+        App->scene->CanRedo() ? "disponible" : "vacio");
+
+    ImGui::Separator();
+    ImGui::Text("Multiseleccion: %d objetos extra", (int)g_MultiSelection.size());
+
+    ImGui::End();
+}

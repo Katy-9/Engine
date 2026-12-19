@@ -2,6 +2,7 @@
 #include "Module.h"
 #include <string>
 #include "Octree.h"
+#include <vector>
 
 class GameObject;
 class ComponentCamera;
@@ -30,6 +31,11 @@ public:
     // Octree de las mallas de la escena. Se reconstruye solo si algo ha cambiado
     Octree& GetOctree();
     GameObject* selected = nullptr;
+    void PushUndoSnapshot();
+    void Undo();
+    void Redo();
+    bool CanUndo() const { return !undoStack.empty(); }
+    bool CanRedo() const { return !redoStack.empty(); }
 
     //Guardar / cargar escena (JSON) 
     bool SaveScene(const std::string& path);
@@ -51,6 +57,10 @@ private:
     bool ReplaceScene(GameObject* newRoot);
 
     void RefreshOctree();
+
+    std::vector<std::string> undoStack;
+    std::vector<std::string> redoStack;
+    static constexpr size_t kMaxUndoSteps = 50;
 
     Octree octree;
     uint64_t octreeSignature = 0;

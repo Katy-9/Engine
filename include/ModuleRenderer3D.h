@@ -12,7 +12,6 @@ class ModuleRenderer3D : public Module {
 public:
     ModuleRenderer3D(Application* app);
     ~ModuleRenderer3D() override;
-
     bool Init() override;
     update_status PreUpdate(float dt) override;
     update_status PostUpdate(float dt) override;
@@ -67,6 +66,7 @@ private:
     Frustum cullFrustum;
     std::unordered_set<const GameObject*> visibleObjects;
     std::vector<GameObject*> visibleList;
+
     bool hasCullFrustum = false;
 
     unsigned int debugProgram = 0;
